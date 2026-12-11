@@ -1,0 +1,10 @@
+onlyBuiltDependencies:
+  - '@firebase/util'
+  - '@nestjs/core'
+  - '@parcel/watcher'
+  - bcrypt
+  - nestjs-pino
+  - protobufjs
+
+ignoredBuiltDependencies:
+  - '@scarf/scarf'
