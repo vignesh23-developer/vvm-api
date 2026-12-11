@@ -342,7 +342,15 @@ export class PropertySearchDto {
   // ==================== BOOLEAN FLAGS ====================
   @ApiPropertyOptional({ description: 'Only verified properties' })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @Transform(({ obj }) => {
+    const raw = obj?.is_verified;
+
+    if (typeof raw === 'string') {
+      return raw.toLowerCase() === 'true';
+    }
+
+    return raw;
+  })
   @IsBoolean()
   is_verified?: boolean;
 
