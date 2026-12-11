@@ -781,8 +781,18 @@ export class PropertySearchService {
     const must: any[] = [];
     const filter: any[] = [];
 
-    // Default filters - only APPROVED, published, active properties
-    filter.push({ term: { approval_status: 'APPROVED' } });
+    // Verification Status
+    if (dto.is_verified === true) {
+      filter.push({ term: { approval_status: 'APPROVED' } });
+    } else if (dto.is_verified === false) {
+      filter.push({
+        bool: {
+          must_not: [
+            { term: { approval_status: 'APPROVED' } },
+          ],
+        },
+      });
+    }
     filter.push({ term: { is_published: true } });
     filter.push({ term: { is_active: true } });
     filter.push({ term: { admin_visibility: true } });
@@ -978,11 +988,6 @@ export class PropertySearchService {
           location: { lat: dto.lat, lon: dto.lon },
         },
       });
-    }
-
-    // Boolean flags
-    if (dto.is_verified !== undefined) {
-      filter.push({ term: { is_verified: dto.is_verified } });
     }
 
     if (dto.is_premium !== undefined) {
