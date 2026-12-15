@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ElasticsearchService } from './elasticsearch.service';
+import { PropertyCategoriesService } from '../../master/property-category/services/property-categories.service';
 import {
   PropertySearchDto,
   PropertyAutocompleteDto,
@@ -52,7 +53,10 @@ export class PropertySearchService {
   private readonly logger = new Logger(PropertySearchService.name);
   private readonly indexName: string;
 
-  constructor(private readonly elasticsearchService: ElasticsearchService) {
+  constructor(
+    private readonly elasticsearchService: ElasticsearchService,
+    private readonly propertyCategoriesService: PropertyCategoriesService,
+  ) {
     this.indexName = this.elasticsearchService.getIndexName('properties');
   }
 
@@ -750,12 +754,35 @@ export class PropertySearchService {
         aggs: this.buildAggregations(),
       };
 
-      const result = await this.elasticsearchService.search(this.indexName, searchBody);
+      const [result, masterCategories] = await Promise.all([
+        this.elasticsearchService.search(this.indexName, searchBody),
+        this.propertyCategoriesService.findAll(true, 1, 0),
+      ]);
+
+      const filters = this.transformAggregations(result.aggregations);
+
+      // Merge all active master categories with Elasticsearch counts.
+      const esCategories = filters.property_categories || [];
+
+      const categoryCountMap = new Map(
+        esCategories.map((category: any) => [
+          category.id,
+          category.count,
+        ]),
+      );
+
+      filters.property_categories = masterCategories.data.map((category) => ({
+        value: category.id,
+        label: category.name,
+        name: category.name,
+        id: category.id,
+        count: categoryCountMap.get(category.id) ?? 0,
+      }));
 
       return {
         statusCode: 200,
         data: {
-          filters: this.transformAggregations(result.aggregations),
+          filters,
           total: result.total,
         },
         message: 'Filters retrieved successfully',
@@ -763,7 +790,11 @@ export class PropertySearchService {
       };
 
     } catch (error) {
-      this.logger.error('Get filters failed', error instanceof Error ? error.message : String(error));
+      this.logger.error(
+        'Get filters failed',
+        error instanceof Error ? error.message : String(error),
+      );
+
       return {
         statusCode: 200,
         data: { filters: {} },

@@ -1,5 +1,6 @@
 import { Module, Global } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { MasterModule } from '../master/master.module';
 import { ElasticsearchService } from './services/elasticsearch.service';
 import { PropertySearchService } from './services/property-search.service';
 import { PropertyIndexingService } from './services/property-indexing.service';
@@ -25,6 +26,7 @@ import { PropertyCategory } from '../master/entities/property-category.entity';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Property, FeatureOption, Ad, AgentCompanyProfile, SavedSearch, PropertyCategory]),
+    MasterModule,
     ThrottlerModule.forRoot([
       {
         name: 'short',
