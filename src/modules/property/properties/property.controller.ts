@@ -27,6 +27,8 @@ import { CreatePropertyDto } from './dto/create-property.dto';
 import { UpdatePropertyDto } from './dto/update-property.dto';
 import { PropertyFeatureValueDto } from './dto/property-feature-value.dto';
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from 'src/modules/auth/guards/optional-jwt-auth.guard';
+import { Public } from 'src/modules/auth/decorators/public.decorator';
 import { CurrentUser } from 'src/modules/auth/decorators/current-user.decorator';
 import { UpdatePropertyStatusDto } from './dto/update-property-status.dto';
 import { PropertyResponseDto } from './dto/property-response.dto';
@@ -414,6 +416,8 @@ export class PropertyController {
   }
 
   @Get(':id')
+  @Public()
+  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get a property by id' })
   @ApiResponse({
     status: 200,
@@ -426,7 +430,7 @@ export class PropertyController {
     description: 'Property UUID'
   })
   async findOne(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.findOne(id, user.id, user.roles, true);
+    return this.service.findOne(id, user?.id, user?.roles, true);
   }
 
   @Patch(':id')
