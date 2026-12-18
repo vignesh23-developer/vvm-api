@@ -25,6 +25,8 @@ import { NotificationService } from '../../../notification/services/notification
 import { PropertyCategory } from '../../../master/entities/property-category.entity';
 import { isLayoutCategoryName } from '../utils/property-category.util';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
+import { isInstagramUrl } from '../../property-media/utils/external-video-url';
+
 
 @Injectable()
 export class PropertyService {
@@ -53,34 +55,34 @@ export class PropertyService {
     private readonly enquiryRepo: Repository<Enquiry>,
     private readonly propertyIndexingService: PropertyIndexingService,
     private readonly notificationService: NotificationService
-  ) {}
-  
-async getSubDistrictsByDistrict(district: string) {
-  if (!district?.trim()) {
-    throw new BadRequestException('District is required');
-  }
+  ) { }
 
-  const rows = await this.propertyRepo
-    .createQueryBuilder('p')
-    .select('TRIM(p.city)', 'sub_district')
-    .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:district))', {
+  async getSubDistrictsByDistrict(district: string) {
+    if (!district?.trim()) {
+      throw new BadRequestException('District is required');
+    }
+
+    const rows = await this.propertyRepo
+      .createQueryBuilder('p')
+      .select('TRIM(p.city)', 'sub_district')
+      .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:district))', {
+        district: district.trim(),
+      })
+      .andWhere('p.city IS NOT NULL')
+      .andWhere("TRIM(p.city) <> ''")
+      .andWhere('p.approval_status = :status', { status: 'APPROVED' })
+      .andWhere('p.is_published = :published', { published: true })
+      .andWhere('p.is_active = :active', { active: true })
+      .andWhere('p.admin_visibility = :visibility', { visibility: true })
+      .distinct(true)
+      .orderBy('sub_district', 'ASC')
+      .getRawMany();
+
+    return {
       district: district.trim(),
-    })
-    .andWhere('p.city IS NOT NULL')
-    .andWhere("TRIM(p.city) <> ''")
-    .andWhere('p.approval_status = :status', { status: 'APPROVED' })
-    .andWhere('p.is_published = :published', { published: true })
-    .andWhere('p.is_active = :active', { active: true })
-    .andWhere('p.admin_visibility = :visibility', { visibility: true })
-    .distinct(true)
-    .orderBy('sub_district', 'ASC')
-    .getRawMany();
-
-  return {
-    district: district.trim(),
-    subDistricts: rows.map((row) => row.sub_district),
-  };
-}
+      subDistricts: rows.map((row) => row.sub_district),
+    };
+  }
 
   async findAll(
     page = 1,
@@ -365,6 +367,45 @@ async getSubDistrictsByDistrict(district: string) {
       );
     }
 
+    // Instagram and contact details are unlocked only for
+    // the property owner, admin, or the buyer who enquired.
+    const isPrivilegedUser =
+      userRoles?.includes(UserType.ADMIN) || entity.owner_id === userId;
+
+    const hasBuyerEnquiry = Boolean(
+      userId && responseDto.enquiries?.length
+    );
+
+    const canViewContactAndInstagram =
+      Boolean(isPrivilegedUser || hasBuyerEnquiry);
+
+    // Keep the lock indicator, but never expose the Instagram URL
+    // before the current buyer submits an enquiry.
+    const instagramMedia = (responseDto.media || []).filter((media) =>
+      isInstagramUrl(media.url)
+    );
+
+    (responseDto as any).has_instagram_reel = instagramMedia.length > 0;
+
+    if (!canViewContactAndInstagram) {
+      const contactName = responseDto.contact_name?.trim();
+      const contactPhone = responseDto.contact_phone?.trim();
+
+      responseDto.contact_name = contactName
+        ? `${contactName.slice(0, 2).toLowerCase()}xxxxxxxx`
+        : responseDto.contact_name;
+
+      responseDto.contact_phone = contactPhone
+        ? `${contactPhone.slice(0, 2)}xxxxxxxx`
+        : responseDto.contact_phone;
+
+      // Remove Instagram URLs from the API response.
+      // Other property images/videos remain unchanged.
+      responseDto.media = (responseDto.media || []).filter(
+        (media) => !isInstagramUrl(media.url)
+      );
+    }
+
     if (entity.feature_values && entity.feature_values.length > 0) {
       const featureGroupIds: string[] = entity.feature_values
         .filter((fv) => fv.feature_group_id)
@@ -380,8 +421,8 @@ async getSubDistrictsByDistrict(district: string) {
 
       const featureGroups = featureGroupIds.length
         ? await this.featureGroupRepo.find({
-            where: { id: In(featureGroupIds) }
-          })
+          where: { id: In(featureGroupIds) }
+        })
         : [];
 
       const featureCategories = await this.featureCategoryRepo.find({
@@ -390,8 +431,8 @@ async getSubDistrictsByDistrict(district: string) {
 
       const featureOptions = featureOptionIds.length
         ? await this.featureOptionRepo.find({
-            where: { id: In(featureOptionIds) }
-          })
+          where: { id: In(featureOptionIds) }
+        })
         : [];
 
       responseDto.feature_values = entity.feature_values.map((fv) => {
@@ -503,10 +544,10 @@ async getSubDistrictsByDistrict(district: string) {
         })) || [],
       user: isDisplayAllRecords
         ? {
-            id: enquiry.user?.id,
-            firstName: enquiry.user?.firstName,
-            lastName: enquiry.user?.lastName
-          }
+          id: enquiry.user?.id,
+          firstName: enquiry.user?.firstName,
+          lastName: enquiry.user?.lastName
+        }
         : null
     }));
   }
