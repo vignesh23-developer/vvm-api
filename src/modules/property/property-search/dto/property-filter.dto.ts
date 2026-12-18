@@ -85,4 +85,17 @@ export class PropertyFilterDto {
   @IsBoolean()
   @IsOptional()
   has_offer?: boolean;
+
+
+  @ApiPropertyOptional({ description: 'District' })
+  @IsString()
+  @IsOptional()
+  district?: string;
+
+  @ApiPropertyOptional({
+    description: 'Sub-District / Locality (mapped to property city)'
+  })
+  @IsString()
+  @IsOptional()
+  sub_district?: string;
 }

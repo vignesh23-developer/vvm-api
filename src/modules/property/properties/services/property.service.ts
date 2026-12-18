@@ -54,6 +54,33 @@ export class PropertyService {
     private readonly propertyIndexingService: PropertyIndexingService,
     private readonly notificationService: NotificationService
   ) {}
+  
+async getSubDistrictsByDistrict(district: string) {
+  if (!district?.trim()) {
+    throw new BadRequestException('District is required');
+  }
+
+  const rows = await this.propertyRepo
+    .createQueryBuilder('p')
+    .select('TRIM(p.city)', 'sub_district')
+    .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:district))', {
+      district: district.trim(),
+    })
+    .andWhere('p.city IS NOT NULL')
+    .andWhere("TRIM(p.city) <> ''")
+    .andWhere('p.approval_status = :status', { status: 'APPROVED' })
+    .andWhere('p.is_published = :published', { published: true })
+    .andWhere('p.is_active = :active', { active: true })
+    .andWhere('p.admin_visibility = :visibility', { visibility: true })
+    .distinct(true)
+    .orderBy('sub_district', 'ASC')
+    .getRawMany();
+
+  return {
+    district: district.trim(),
+    subDistricts: rows.map((row) => row.sub_district),
+  };
+}
 
   async findAll(
     page = 1,

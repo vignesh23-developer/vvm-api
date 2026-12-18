@@ -10,7 +10,7 @@ export class PropertySearchService {
   constructor(
     @InjectRepository(Property)
     private readonly propertyRepo: Repository<Property>
-  ) {}
+  ) { }
 
   private applyFilters(
     qb: SelectQueryBuilder<Property>,
@@ -36,14 +36,37 @@ export class PropertySearchService {
     if (filters.has_offer === true) {
       qb.andWhere("p.offer IS NOT NULL AND TRIM(p.offer) <> ''");
     }
-    if (filters.city)
-      qb.andWhere('p.city ILIKE :city', { city: `%${filters.city}%` });
-    if (filters.state)
-      qb.andWhere('p.state ILIKE :state', { state: `%${filters.state}%` });
-    if (filters.country)
+    if (filters.city) {
+      qb.andWhere('p.city ILIKE :city', {
+        city: `%${filters.city}%`
+      });
+    }
+
+    if (filters.district) {
+      qb.andWhere(
+        'LOWER(TRIM(p.district)) = LOWER(TRIM(:district))',
+        { district: filters.district }
+      );
+    }
+
+    if (filters.sub_district) {
+      qb.andWhere(
+        'LOWER(TRIM(p.city)) = LOWER(TRIM(:sub_district))',
+        { sub_district: filters.sub_district }
+      );
+    }
+
+    if (filters.state) {
+      qb.andWhere('p.state ILIKE :state', {
+        state: `%${filters.state}%`
+      });
+    }
+
+    if (filters.country) {
       qb.andWhere('p.country ILIKE :country', {
         country: `%${filters.country}%`
       });
+    }
     if (filters.min_price != null)
       qb.andWhere('p.price >= :minp', { minp: filters.min_price });
     if (filters.max_price != null)
@@ -137,9 +160,9 @@ export class PropertySearchService {
         const a =
           Math.sin(dLat / 2) * Math.sin(dLat / 2) +
           Math.cos(toRad(lat)) *
-            Math.cos(toRad(Number(c.latitude))) *
-            Math.sin(dLon / 2) *
-            Math.sin(dLon / 2);
+          Math.cos(toRad(Number(c.latitude))) *
+          Math.sin(dLon / 2) *
+          Math.sin(dLon / 2);
         const d = 2 * R * Math.asin(Math.sqrt(a));
         return { ...c, distance_km: Number(d.toFixed(2)) };
       })

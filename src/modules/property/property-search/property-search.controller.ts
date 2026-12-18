@@ -19,7 +19,7 @@ export class PropertySearchController {
   constructor(
     private readonly service: PropertySearchService,
     private readonly propService: PropertyService
-  ) {}
+  ) { }
 
   @Get('list')
   @ApiOperation({ summary: 'List properties (paginated)' })
@@ -142,6 +142,19 @@ export class PropertySearchController {
     const r = radiusKm != null ? Number(radiusKm) : 5;
     return this.service.nearby(la, ln, r);
   }
+
+
+  @Get('sub-districts')
+  @ApiOperation({ summary: 'Get sub-districts by district' })
+  @ApiQuery({
+    name: 'district',
+    required: true,
+    example: 'Erode',
+  })
+  async getSubDistricts(@Query('district') district: string) {
+    return this.propService.getSubDistrictsByDistrict(district);
+  }
+
 
   @Get('district-summary')
   @ApiOperation({ summary: 'district summary summary' })
