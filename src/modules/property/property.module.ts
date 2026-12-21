@@ -9,6 +9,7 @@ import { PropertyApproval } from './entities/property-approval.entity';
 import { PropertyMedia } from './entities/property-media.entity';
 import { PropertyFeatureValue } from './entities/property-feature-value.entity';
 import { PropertyController } from './properties/property.controller';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard';
 import { AdminPropertyController } from './properties/admin-property.controller';
 import { PropertyService } from './properties/services/property.service';
 import { PropertyApprovalController } from './property-approval/property-approval.controller';
@@ -30,6 +31,7 @@ import { NotificationModule } from '../notification/notification.module';
 import { PaymentModule } from '../payment/payment.module';
 
 const services = [
+  OptionalJwtAuthGuard,
   PropertyService,
   PropertyApprovalService,
   PropertyReportService,
