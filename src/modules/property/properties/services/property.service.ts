@@ -64,7 +64,7 @@ export class PropertyService {
 
     const rows = await this.propertyRepo
       .createQueryBuilder('p')
-      .select('TRIM(p.city)', 'sub_district')
+      .select('MIN(TRIM(p.city))', 'sub_district')
       .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:district))', {
         district: district.trim(),
       })
@@ -74,8 +74,8 @@ export class PropertyService {
       .andWhere('p.is_published = :published', { published: true })
       .andWhere('p.is_active = :active', { active: true })
       .andWhere('p.admin_visibility = :visibility', { visibility: true })
-      .distinct(true)
-      .orderBy('sub_district', 'ASC')
+      .groupBy('LOWER(TRIM(p.city))')
+      .orderBy('LOWER(TRIM(p.city))', 'ASC')
       .getRawMany();
 
     return {
