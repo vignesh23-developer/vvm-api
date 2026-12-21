@@ -129,6 +129,11 @@ export class PropertySearchDto {
   @IsString()
   district?: string;
 
+  @ApiPropertyOptional({ description: 'Sub-District / Area name' })
+  @IsOptional()
+  @IsString()
+  sub_district?: string;
+
   @ApiPropertyOptional({ description: 'State name', example: 'Tamil Nadu' })
   @IsOptional()
   @IsString()

@@ -929,6 +929,12 @@ export class PropertySearchService {
       filter.push({ term: { 'district.keyword': dto.district } });
     }
 
+    if (dto.sub_district) {
+      filter.push({
+        term: { 'city.keyword': dto.sub_district }
+      });
+    }
+
     if (dto.city) {
       filter.push({ term: { 'city.keyword': dto.city } });
     }
