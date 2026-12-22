@@ -57,16 +57,68 @@ export class PropertyService {
     private readonly notificationService: NotificationService
   ) { }
 
+
   async getSubDistrictsByDistrict(district: string) {
     if (!district?.trim()) {
       throw new BadRequestException('District is required');
+    }
+
+    const location = district.trim();
+
+    // First, check whether the input is an actual district.
+    const exactDistrict = await this.propertyRepo
+      .createQueryBuilder('p')
+      .select('MIN(TRIM(p.district))', 'district')
+      .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:location))', {
+        location,
+      })
+      .andWhere('p.is_active = :active', { active: true })
+      .andWhere('p.admin_visibility = :visibility', { visibility: true })
+      .andWhere('p.approval_status = :status', { status: 'APPROVED' })
+      .andWhere('p.is_published = :published', { published: true })
+      .getRawOne();
+
+    let resolvedDistrict = exactDistrict?.district;
+
+    // If not a district, resolve the selected city to its district.
+    if (!resolvedDistrict) {
+      const cityMatches = await this.propertyRepo
+        .createQueryBuilder('p')
+        .select('DISTINCT TRIM(p.district)', 'district')
+        .where('LOWER(TRIM(p.city)) = LOWER(TRIM(:location))', {
+          location,
+        })
+        .andWhere('p.district IS NOT NULL')
+        .andWhere("TRIM(p.district) <> ''")
+        .andWhere('p.is_active = :active', { active: true })
+        .andWhere('p.admin_visibility = :visibility', { visibility: true })
+        .andWhere('p.approval_status = :status', { status: 'APPROVED' })
+        .andWhere('p.is_published = :published', { published: true })
+        .getRawMany();
+
+      if (cityMatches.length === 1) {
+        resolvedDistrict = cityMatches[0].district;
+      } else if (cityMatches.length > 1) {
+        return {
+          district: null,
+          subDistricts: [],
+          message: 'Multiple districts found for this location',
+        };
+      }
+    }
+
+    if (!resolvedDistrict) {
+      return {
+        district: location,
+        subDistricts: [],
+      };
     }
 
     const rows = await this.propertyRepo
       .createQueryBuilder('p')
       .select('MIN(TRIM(p.city))', 'sub_district')
       .where('LOWER(TRIM(p.district)) = LOWER(TRIM(:district))', {
-        district: district.trim(),
+        district: resolvedDistrict,
       })
       .andWhere('p.city IS NOT NULL')
       .andWhere("TRIM(p.city) <> ''")
@@ -79,10 +131,11 @@ export class PropertyService {
       .getRawMany();
 
     return {
-      district: district.trim(),
+      district: resolvedDistrict,
       subDistricts: rows.map((row) => row.sub_district),
     };
   }
+
 
   async findAll(
     page = 1,
