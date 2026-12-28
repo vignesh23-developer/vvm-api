@@ -3,9 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { BusinessException } from '../../../../common';
-import { ProfileService } from '../../../users';
+import { ProfileService } from '../../../users/profile/services/profile.service';
+import { JwtAuthService } from '../../services/jwt-auth.service';
 import { User } from '../../../users/entities/user.entity';
-import { OtpPurpose, OtpService } from '../../../shared';
+import { OtpPurpose } from '../../../shared/enums/otp-purpose.enum';
+import { OtpService } from '../../../shared/services/otp/otp.service';
 import { SendRegistrationOtpDto } from '../dto/send-registration-otp.dto';
 import { RegisterDto, RegisterResponseDto } from '../dto';
 
@@ -17,6 +19,7 @@ export class RegisterService {
     private otpService: OtpService,
     @InjectRepository(User)
     private userRepository: Repository<User>,
+    private jwtAuth: JwtAuthService
   ) {}
 
   async sendRegistrationOtp(
@@ -39,6 +42,7 @@ export class RegisterService {
         null,
         OtpPurpose.REGISTRATION,
         undefined,
+        undefined,
         ipAddress,
         userAgent
       );
@@ -52,7 +56,23 @@ export class RegisterService {
 
   async register(registerDto: RegisterDto): Promise<RegisterResponseDto> {
     try {
-      const { email, phoneNumber, otp, password, firstName, lastName, referralCode, googleId } = registerDto;
+      const { phoneNumber, otp, password, firstName, lastName, referralCode } = registerDto;
+      let { email } = registerDto;
+
+      // `googleId` is the signed value from our own OAuth callback. A bare
+      // Google id is only a claim, so it is refused before the OTP is spent.
+      let googleId: string | undefined;
+      if (registerDto.googleId) {
+        const identity = this.jwtAuth.verifyGoogleSignupToken(registerDto.googleId);
+        if (!identity) {
+          throw new BadRequestException('Google sign-in has expired. Please sign in with Google again.');
+        }
+        if (email && email.toLowerCase() !== identity.email?.toLowerCase()) {
+          throw new BadRequestException('Email does not match the Google account');
+        }
+        googleId = identity.googleId;
+        email = email || identity.email;
+      }
 
       // Verify OTP first
       const otpVerification = await this.otpService.verifyOtp(
@@ -114,12 +134,16 @@ export class RegisterService {
       // Create the user with referral support
       const user = await this.usersService.createWithReferral(createUserData);
 
-      // If googleId is provided, update the user with googleId and email verification
+      // The OTP proved the number; Google vouches for the email address
+      const now = new Date();
+      user.isPhoneVerified = true;
+      user.phoneVerifiedAt = now;
       if (googleId) {
         user.googleId = googleId;
         user.isEmailVerified = true;
-        await this.userRepository.save(user);
+        user.emailVerifiedAt = now;
       }
+      await this.userRepository.save(user);
 
       // Return response without sensitive data
       return {

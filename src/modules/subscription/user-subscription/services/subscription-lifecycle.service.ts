@@ -24,6 +24,24 @@ export class SubscriptionLifecycleService {
     @InjectRepository(UserPurchasedItem) private readonly purchasedRepo: Repository<UserPurchasedItem>,
   ) {}
 
+  /** Runs a lifecycle change so that either all of its rows are saved or none. */
+  async inTransaction<T>(
+    work: (lifecycle: SubscriptionLifecycleService) => Promise<T>
+  ): Promise<T> {
+    return this.subRepo.manager.transaction((m) =>
+      work(
+        new SubscriptionLifecycleService(
+          m.getRepository(UserSubscription),
+          m.getRepository(SubscriptionPlan),
+          m.getRepository(SubscriptionPlanItem),
+          m.getRepository(SubscriptionItem),
+          m.getRepository(UserSubscriptionUsage),
+          m.getRepository(UserPurchasedItem)
+        )
+      )
+    );
+  }
+
   /**
    * Create initial subscription (first time subscribe).
    * If you already have a create flow in UserSubscriptionService, calling code can call that instead.

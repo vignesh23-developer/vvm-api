@@ -20,7 +20,7 @@ import { NotificationController } from './controllers/notification.controller';
 import { AdminNotificationController } from './controllers/admin-notification.controller';
 
 import { SharedModule } from '../shared/shared.module';
-import { DeviceSession } from '../shared';
+import { DeviceSession } from '../shared/entities/device-session.entity';
 import { UserSubscription } from '../subscription/entities/user-subscription.entity';
 import { SubscriptionPlanItem } from '../subscription/entities/subscription-plan-item.entity';
 import { UserSubscriptionUsage } from '../subscription/entities/user-subscription-usage.entity';

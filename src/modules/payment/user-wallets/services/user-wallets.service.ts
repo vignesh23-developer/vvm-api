@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserWallet } from '../../entities/user-wallets.entity';
@@ -23,7 +23,15 @@ export class UserWalletsService {
       where: { user_id: userId }
     });
     if (!wallet) {
-      wallet = await this.create({ user_id: userId });
+      try {
+        wallet = await this.create({ user_id: userId });
+      } catch (error: any) {
+        // Created by a parallel request (user_id is unique)
+        if (error?.code !== '23505') throw error;
+        wallet = await this.userWalletRepo.findOneOrFail({
+          where: { user_id: userId }
+        });
+      }
     }
     return wallet;
   }
@@ -87,32 +95,56 @@ export class UserWalletsService {
    * Decrement wallet balance (for payment usage)
    */
   async decrementBalance(userId: string, amount: number): Promise<UserWallet> {
+    const wallet = await this.tryDebit(userId, amount);
+    if (!wallet) throw new BadRequestException('Insufficient wallet balance');
+    return wallet;
+  }
+
+  /**
+   * Takes `amount` only if the balance covers it, in one statement, so two
+   * parallel requests cannot spend the same money. Null when it does not.
+   */
+  async tryDebit(userId: string, amount: number): Promise<UserWallet | null> {
+    this.assertAmount(amount);
     const wallet = await this.findOneByUserId(userId);
-    // Convert decimal strings to numbers to avoid string concatenation
-    const currentBalance = Number(wallet.balance) || 0;
-    const currentLifetimeDebited = Number(wallet.lifetime_debited) || 0;
-    const newBalance = Math.max(0, currentBalance - amount);
-    const newLifetimeDebited = currentLifetimeDebited + amount;
-    return this.update(userId, {
-      balance: newBalance,
-      lifetime_debited: newLifetimeDebited
-    } as any);
+    const result = await this.userWalletRepo
+      .createQueryBuilder()
+      .update()
+      .set({
+        balance: () => 'balance - :amount',
+        lifetime_debited: () => 'COALESCE(lifetime_debited, 0) + :amount'
+      })
+      .where('id = :id AND is_active = true AND balance >= :amount', {
+        id: wallet.id
+      })
+      .setParameter('amount', amount)
+      .execute();
+    return result.affected ? this.findOneByUserId(userId) : null;
+  }
+
+  private assertAmount(amount: number): void {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new BadRequestException('Invalid amount');
+    }
   }
 
   /**
    * Increment wallet balance (for credits/refunds)
    */
   async incrementBalance(userId: string, amount: number): Promise<UserWallet> {
+    this.assertAmount(amount);
     const wallet = await this.findOneByUserId(userId);
-    // Convert decimal strings to numbers to avoid string concatenation
-    const currentBalance = Number(wallet.balance) || 0;
-    const currentLifetimeCredited = Number(wallet.lifetime_credited) || 0;
-    const newBalance = currentBalance + amount;
-    const newLifetimeCredited = currentLifetimeCredited + amount;
-    return this.update(userId, {
-      balance: newBalance,
-      lifetime_credited: newLifetimeCredited
-    } as any);
+    await this.userWalletRepo
+      .createQueryBuilder()
+      .update()
+      .set({
+        balance: () => 'balance + :amount',
+        lifetime_credited: () => 'COALESCE(lifetime_credited, 0) + :amount'
+      })
+      .where('id = :id', { id: wallet.id })
+      .setParameter('amount', amount)
+      .execute();
+    return this.findOneByUserId(userId);
   }
 
   /**

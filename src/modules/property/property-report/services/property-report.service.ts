@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { PropertyReport } from '../../entities/property-report.entity';
 import { Property } from '../../entities/properties.entity';
 import { CreatePropertyReportDto } from '../dto/create-report.dto';
+import { canViewListing } from '../../properties/utils/public-listing.util';
 import { UserType } from '../../../users/enums/usertype';
 
 interface ListFilters {
@@ -30,7 +31,9 @@ export class PropertyReportService {
 
   async create(propertyId: string, dto: CreatePropertyReportDto, reporterId?: string) {
     const property = await this.propertyRepo.findOne({ where: { id: propertyId } });
-    if (!property) throw new NotFoundException('Property not found');
+    if (!property || !canViewListing(property, { id: reporterId })) {
+      throw new NotFoundException('Property not found');
+    }
 
     const created = this.reportRepo.create({
       property_id: propertyId,
@@ -40,7 +43,7 @@ export class PropertyReportService {
       evidence: dto.evidence,
       is_anonymous: !!dto.is_anonymous,
       severity: dto.severity ?? 1,
-      reporter_id: dto.reporter_id ?? reporterId,
+      reporter_id: reporterId,
     });
     return this.reportRepo.save(created);
   }
@@ -112,8 +115,8 @@ export class PropertyReportService {
     };
   }
 
-  // UPDATED: Backward compatible get with optional access check
-  async get(id: string, currentUser?: CurrentUserType, checkAccess = false) {
+  // UPDATED: Listing owner or admin only
+  async get(id: string, currentUser: CurrentUserType) {
     const report = await this.reportRepo.findOne({
       where: { id },
       relations: { property: true }
@@ -121,28 +124,24 @@ export class PropertyReportService {
 
     if (!report) throw new NotFoundException('Report not found');
 
-    // Access check (only when checkAccess=true)
-    if (checkAccess && currentUser) {
-      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
-      const property = report.property;
-      if (!isAdmin && property?.owner_id !== currentUser.id && property?.agent_id !== currentUser.id) {
-        throw new ForbiddenException('You do not have access to this report');
-      }
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+    const property = report.property;
+    if (!isAdmin && property?.owner_id !== currentUser.id && property?.agent_id !== currentUser.id) {
+      throw new ForbiddenException('You do not have access to this report');
     }
 
     return report;
   }
 
-  // UPDATED: Backward compatible resolve with optional admin check
+  // UPDATED: Admin only
   async resolve(
     id: string,
     reviewerId: string | undefined,
     resolution_notes?: string,
     resolution_action?: string,
-    currentUser?: CurrentUserType,
-    checkAdmin = false
+    currentUser?: CurrentUserType
   ) {
-    if (checkAdmin && currentUser && !currentUser.roles?.includes(UserType.ADMIN)) {
+    if (!currentUser?.roles?.includes(UserType.ADMIN)) {
       throw new ForbiddenException('Only admin can resolve reports');
     }
 
@@ -157,15 +156,14 @@ export class PropertyReportService {
     return this.reportRepo.findOne({ where: { id }, relations: { property: true } });
   }
 
-  // UPDATED: Backward compatible dismiss with optional admin check
+  // UPDATED: Admin only
   async dismiss(
     id: string,
     reviewerId: string | undefined,
     resolution_notes?: string,
-    currentUser?: CurrentUserType,
-    checkAdmin = false
+    currentUser?: CurrentUserType
   ) {
-    if (checkAdmin && currentUser && !currentUser.roles?.includes(UserType.ADMIN)) {
+    if (!currentUser?.roles?.includes(UserType.ADMIN)) {
       throw new ForbiddenException('Only admin can dismiss reports');
     }
 
@@ -179,9 +177,9 @@ export class PropertyReportService {
     return this.reportRepo.findOne({ where: { id }, relations: { property: true } });
   }
 
-  // UPDATED: Backward compatible stats with optional role filtering
-  async stats(currentUser?: CurrentUserType, filterByRole = false) {
-    const isAdmin = !filterByRole || !currentUser || currentUser.roles?.includes(UserType.ADMIN);
+  // UPDATED: Admins see all, others their own listings
+  async stats(currentUser: CurrentUserType) {
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
 
     const whereClause = isAdmin ? '1=1' : '(property.owner_id = :userId OR property.agent_id = :userId)';
     const params = isAdmin ? {} : { userId: currentUser.id };

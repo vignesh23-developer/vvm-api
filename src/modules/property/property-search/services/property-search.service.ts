@@ -4,6 +4,7 @@ import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Property } from '../../entities/properties.entity';
 import { PropertyFilterDto } from '../dto/property-filter.dto';
 import { PropertySummaryByDistrictDto } from '../dto/property-summary-by-district.dto';
+import { lockContactDetails } from '../../properties/utils/public-listing.util';
 
 @Injectable()
 export class PropertySearchService {
@@ -19,9 +20,9 @@ export class PropertySearchService {
     qb.where('p.is_active = :active', { active: true });
     qb.andWhere('p.admin_visibility = :visibility', { visibility: true });
 
-    if (filters.published ?? true) {
-      qb.andWhere('p.is_published = :published', { published: true });
-    }
+    // Public search: `filters.published` cannot widen it
+    qb.andWhere('p.is_published = :published', { published: true });
+    qb.andWhere('p.approval_status = :approved', { approved: 'APPROVED' });
     if (filters.property_category_id) {
       qb.andWhere('p.property_category_id = :pc', {
         pc: filters.property_category_id
@@ -102,7 +103,7 @@ export class PropertySearchService {
     this.applyFilters(qb, filters);
     qb.skip((page - 1) * limit).take(limit);
     const [data, total] = await qb.getManyAndCount();
-    return { data, total, page, limit };
+    return { data: data.map((p) => lockContactDetails(p)), total, page, limit };
   }
 
   async suggestions(q: string) {
@@ -113,7 +114,7 @@ export class PropertySearchService {
       .where('(p.title ILIKE :q OR p.city ILIKE :q OR p.state ILIKE :q)', {
         q: `%${q}%`
       })
-      .andWhere('p.is_active = true AND p.is_published = true AND p.admin_visibility = true')
+      .andWhere('p.is_active = true AND p.is_published = true AND p.admin_visibility = true AND p.approval_status = :approved', { approved: 'APPROVED' })
       .orderBy('p.view_count', 'DESC')
       .limit(10)
       .getMany();
@@ -147,7 +148,10 @@ export class PropertySearchService {
 
   async nearby(lat: number, lng: number, radiusKm = 5) {
     const candidates = await this.propertyRepo.find({
-      where: { is_active: true, is_published: true, admin_visibility: true },
+      where: {
+        is_active: true, is_published: true, admin_visibility: true,
+        approval_status: 'APPROVED'
+      },
       take: 200 // cap
     });
     const toRad = (d: number) => (d * Math.PI) / 180;
@@ -164,7 +168,7 @@ export class PropertySearchService {
           Math.sin(dLon / 2) *
           Math.sin(dLon / 2);
         const d = 2 * R * Math.asin(Math.sqrt(a));
-        return { ...c, distance_km: Number(d.toFixed(2)) };
+        return { ...lockContactDetails(c), distance_km: Number(d.toFixed(2)) };
       })
       .filter((c) => c.distance_km <= radiusKm)
       .sort((a, b) => a.distance_km - b.distance_km)

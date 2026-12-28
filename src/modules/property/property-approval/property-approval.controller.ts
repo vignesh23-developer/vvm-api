@@ -2,10 +2,14 @@ import { Body, Controller, Get, Param, Put, Query, UseGuards } from '@nestjs/com
 import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags, ApiBearerAuth, ApiResponse } from '@nestjs/swagger';
 import { PropertyApprovalService } from './services/property-approval.service';
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 
 @ApiTags('Property Approvals')
 @ApiBearerAuth("JWT-auth")
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('property-approvals')
 export class PropertyApprovalController {
   constructor(private readonly service: PropertyApprovalService) {}
@@ -71,6 +75,7 @@ export class PropertyApprovalController {
   }
 
   @Get('by-property/:propertyId')
+  @Roles() // the owner may read the outcome; checked in the service
   @ApiOperation({ summary: 'Get approval by property ID' })
   @ApiResponse({
     status: 200,
@@ -85,8 +90,11 @@ export class PropertyApprovalController {
     example: '11111111-1111-1111-1111-111111111111',
     description: 'Property UUID to get approval details for'
   })
-  async getByProperty(@Param('propertyId') propertyId: string) {
-    return this.service.getByPropertyId(propertyId);
+  async getByProperty(
+    @Param('propertyId') propertyId: string,
+    @CurrentUser() user: any
+  ) {
+    return this.service.getByPropertyId(propertyId, user);
   }
 
   @Get(':id')
@@ -119,7 +127,6 @@ export class PropertyApprovalController {
     description: 'Approval payload',
     schema: {
       type: 'object',
-      required: ['reviewer_id'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -152,11 +159,12 @@ export class PropertyApprovalController {
   })
   async approve(
     @Param('propertyId') propertyId: string,
-    @Body() body: { reviewer_id: string; comments?: string }
+    @CurrentUser() user: any,
+    @Body() body: { reviewer_id?: string; comments?: string }
   ) {
     return this.service.approveProperty(
       propertyId,
-      body.reviewer_id,
+      user.id,
       body?.comments
     );
   }
@@ -175,7 +183,7 @@ export class PropertyApprovalController {
     description: 'Rejection payload',
     schema: {
       type: 'object',
-      required: ['reviewer_id', 'rejection_reason'],
+      required: ['rejection_reason'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -221,12 +229,13 @@ export class PropertyApprovalController {
   })
   async reject(
     @Param('propertyId') propertyId: string,
+    @CurrentUser() user: any,
     @Body()
-    body: { reviewer_id: string; rejection_reason: string; comments?: string }
+    body: { reviewer_id?: string; rejection_reason: string; comments?: string }
   ) {
     return this.service.rejectProperty(
       propertyId,
-      body.reviewer_id,
+      user.id,
       body.rejection_reason,
       body?.comments
     );
@@ -246,7 +255,7 @@ export class PropertyApprovalController {
     description: 'Change request payload',
     schema: {
       type: 'object',
-      required: ['reviewer_id', 'required_changes'],
+      required: ['required_changes'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -297,12 +306,13 @@ export class PropertyApprovalController {
   })
   async requestChanges(
     @Param('propertyId') propertyId: string,
+    @CurrentUser() user: any,
     @Body()
-    body: { reviewer_id: string; required_changes: string; comments?: string }
+    body: { reviewer_id?: string; required_changes: string; comments?: string }
   ) {
     return this.service.requestChangesForProperty(
       propertyId,
-      body.reviewer_id,
+      user.id,
       body.required_changes,
       body?.comments
     );

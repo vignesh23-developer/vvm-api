@@ -1,9 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsOptional, IsString } from 'class-validator';
-import { DeviceType } from '../../../shared';
+import { Transform } from 'class-transformer';
+import { DeviceType } from '../../../shared/enums/device-type.enum';
 
 export class DeviceInfoDto {
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.toLowerCase() || undefined : value
+  )
   @IsEnum(DeviceType)
   @ApiProperty({
     enum: DeviceType,

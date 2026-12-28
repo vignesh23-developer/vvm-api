@@ -52,7 +52,8 @@ export class S3StorageService {
         Key: params.key,
         Body: params.body,
         ContentType: params.contentType,
-        ACL: params.acl || 'public-read',
+        // Public access has to be asked for explicitly
+        ACL: params.acl || 'private',
         Metadata: params.metadata,
       }),
     );

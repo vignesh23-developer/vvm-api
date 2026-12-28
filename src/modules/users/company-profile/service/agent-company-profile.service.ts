@@ -1,10 +1,19 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not } from 'typeorm';
 import { AgentCompanyProfile } from '../../entities/agent-company-profile.entity';
 import { S3StorageService } from '../../../shared/storage/s3-storage.service';
 import { CreateAgentCompanyProfileDto } from '../dto/create-agent-company-profile.dto';
 import { UpdateAgentCompanyProfileDto } from '../dto/update-agent-company-profile.dto';
+import {
+  assertOwnerOrAdmin,
+  RequestUser
+} from '../../../../common/security/access';
+import {
+  IMAGE_KINDS,
+  IMAGE_MAX_BYTES,
+  validateUpload
+} from '../../../../common/security/file-validation';
 import { UploadedFile } from '../../../property/property-media/types/uploaded-file';
 import { UploadLogoMetaType } from '../type/upload-logo-meta.type';
 import { AgentIndexingService } from '../../../search/services/agent-indexing.service';
@@ -23,6 +32,21 @@ export class AgentCompanyProfileService {
     private readonly agentIndexingService: AgentIndexingService
   ) {}
 
+  /** Throws unless the caller owns the company profile or is an admin. */
+  async assertCanManage(id: string, user: RequestUser): Promise<void> {
+    const profile = await this.agentCompanyProfileRepository.findOne({
+      where: { id }
+    });
+    if (!profile) {
+      throw new NotFoundException(`Agent company profile with ID ${id} not found`);
+    }
+    assertOwnerOrAdmin(
+      user,
+      profile.userId,
+      'You can only manage your own company profile'
+    );
+  }
+
   async findAll(filters?: any) {
     return this.agentCompanyProfileRepository.find({
       where: filters,
@@ -32,7 +56,6 @@ export class AgentCompanyProfileService {
 
   async findAllByUserId(userId: string, filters?: any) {
     filters['userId'] = userId;
-    console.log(filters);
     return this.agentCompanyProfileRepository.find({
       where: filters,
       order: { updatedAt: 'DESC' },
@@ -113,28 +136,22 @@ export class AgentCompanyProfileService {
     // Verify profile exists
     const profile = await this.findOne(profileId);
 
-    // Validate file type
-    if (!file.mimetype?.match(/^image\/(jpeg|png|gif|jpg|webp)$/)) {
-      throw new BadRequestException('Invalid file type. Only images are allowed');
-    }
+    const { contentType, safeName } = validateUpload(
+      file,
+      IMAGE_KINDS,
+      IMAGE_MAX_BYTES
+    );
 
-    // Set max file size (5MB)
-    //const maxSize = 5 * 1024 * 1024;
-    //if (file.size > maxSize) {
-    //  throw new BadRequestException('File size exceeds the 5MB limit');
-    //}
-
-    const key = `agent-profiles/${profileId}/logo/${Date.now()}-${(file.originalname || 'logo').replace(/\s+/g, '_')}`;
+    const key = `agent-profiles/${profileId}/logo/${safeName}`;
 
     // Upload to S3
     const uploadResult = await this.s3StorageService.upload({
       key,
       body: file.buffer,
-      contentType: file.mimetype,
+      contentType,
       acl: 'public-read',
       metadata: {
         profileId,
-        original_filename: file.originalname || '',
         title: meta?.title || '',
         description: meta?.description || '',
         media_category: meta?.media_category || 'logo',

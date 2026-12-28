@@ -25,6 +25,8 @@ import { CreateNewsletterDto } from './dto/create-newsletter.dto';
 import { NewsletterResponseDto } from './dto/newsletter-response.dto';
 import { UpdateNewsletterStatusDto } from './dto/update-newsletter-status.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
@@ -34,7 +36,8 @@ export class NewsletterController {
   constructor(private readonly newsletterService: NewsletterService) {}
 
   @Get()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get all newsletter subscriptions (paginated)' })
   @ApiResponse({
@@ -160,7 +163,8 @@ export class NewsletterController {
   }
 
   @Get('analytics')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get newsletter subscription analytics (Admin only)' })
   @ApiResponse({
@@ -199,13 +203,7 @@ export class NewsletterController {
   }
 
   private getClientIp(req: any): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string') {
-      return forwarded.split(',')[0].trim();
-    }
-    if (Array.isArray(forwarded)) {
-      return forwarded[0];
-    }
+    // Express resolves this from TRUST_PROXY; the raw header can be forged
     return req.ip || req.socket?.remoteAddress || '';
   }
 }

@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
   OneToMany
 } from 'typeorm';
-import { LoginHistory } from '../../auth';
+import { LoginHistory } from '../../auth/entities/login-history.entity';
 import { UserType } from '../enums/usertype';
 
 @Entity('users')
@@ -20,7 +20,8 @@ export class User {
   @Column({ nullable: true, unique: true })
   email: string;
 
-  @Column({ nullable: true })
+  // Not loaded unless a query asks for it explicitly
+  @Column({ nullable: true, select: false })
   password?: string;
 
   @Column()

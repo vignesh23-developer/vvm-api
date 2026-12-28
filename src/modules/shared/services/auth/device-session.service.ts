@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { DeviceSession } from '../../entities/device-session.entity';
 import { DeviceType } from '../../enums/device-type.enum';
 
@@ -102,11 +102,45 @@ export class DeviceSessionService {
     );
   }
 
-  async deactivateAllUserSessions(userId: string): Promise<void> {
+  async deactivateAllUserSessions(
+    userId: string,
+    exceptDeviceId?: string
+  ): Promise<void> {
     await this.deviceSessionRepository.update(
-      { referenceId: userId },
+      {
+        referenceId: userId,
+        ...(exceptDeviceId ? { deviceId: Not(exceptDeviceId) } : {})
+      },
       { isActive: false }
     );
+  }
+
+  async isSessionActive(userId: string, deviceId: string): Promise<boolean> {
+    return this.deviceSessionRepository.exists({
+      where: { referenceId: userId, deviceId, isActive: true }
+    });
+  }
+
+  /**
+   * Swaps the stored refresh-token hash in a single conditional UPDATE, so one
+   * refresh token can be exchanged only once even under concurrent requests.
+   */
+  async rotateRefreshToken(
+    userId: string,
+    deviceId: string,
+    currentHash: string,
+    nextHash: string
+  ): Promise<boolean> {
+    const result = await this.deviceSessionRepository.update(
+      {
+        referenceId: userId,
+        deviceId,
+        isActive: true,
+        refreshTokenHash: currentHash
+      },
+      { refreshTokenHash: nextHash, lastLoginAt: new Date() }
+    );
+    return (result.affected ?? 0) > 0;
   }
 
   async removeSession(userId: string, deviceId: string): Promise<void> {

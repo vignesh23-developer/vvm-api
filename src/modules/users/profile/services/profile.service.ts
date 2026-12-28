@@ -8,9 +8,15 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, MoreThanOrEqual } from 'typeorm';
-import { User } from '../../entities';
+import { User } from '../../entities/user.entity';
 import { UpdateProfileDto } from '../dto';
 import { UserType } from '../../enums/usertype';
+import { DeviceSessionService } from '../../../shared/services/auth/device-session.service';
+import {
+  IMAGE_KINDS,
+  IMAGE_MAX_BYTES,
+  validateUpload
+} from '../../../../common/security/file-validation';
 import type { UploadedFile } from '../../../property/property-media/types/uploaded-file';
 import { S3StorageService } from '../../../shared/storage/s3-storage.service';
 import { UserWalletsService } from '../../../payment/user-wallets/services/user-wallets.service';
@@ -34,13 +40,23 @@ export class ProfileService {
     private readonly userRepository: Repository<User>,
     private readonly s3StorageService: S3StorageService,
     private readonly userWalletService: UserWalletsService,
-    private readonly walletTransactionsService: WalletTransactionsService
+    private readonly walletTransactionsService: WalletTransactionsService,
+    private readonly deviceSessions: DeviceSessionService
   ) {}
 
   async findByEmail(email: string): Promise<User | null> {
     return await this.userRepository.findOne({
       where: { email }
     });
+  }
+
+  /** The only way to read a password hash outside this service. */
+  async getPasswordHash(userId: string): Promise<string | null> {
+    const row = await this.userRepository.findOne({
+      where: { id: userId },
+      select: ['id', 'password']
+    });
+    return row?.password ?? null;
   }
 
   async create(createUserData: {
@@ -56,7 +72,6 @@ export class ProfileService {
     user.referralCode = await this.generateUniqueReferralCode();
 
     const savedUser = await this.userRepository.save(user);
-    console.log(savedUser);
     // Check if this is one of the first 50 users
     const totalUsersCount = await this.userRepository.count();
     if (totalUsersCount <= this.FIRST_50_USERS_LIMIT) {
@@ -109,10 +124,11 @@ export class ProfileService {
       updateProfileDto.phoneNumber &&
       updateProfileDto.phoneNumber !== user.phoneNumber
     ) {
-      const existingUser = await this.userRepository.findOne({
-        where: { phoneNumber: updateProfileDto.phoneNumber }
-      });
-      if (existingUser) {
+      // Also finds the number with or without +91: it is a login ID
+      const existingUser = await this.findByPhoneNumber(
+        updateProfileDto.phoneNumber
+      );
+      if (existingUser && existingUser.id !== userId) {
         throw new ConflictException('Phone number already exists');
       }
     }
@@ -124,9 +140,17 @@ export class ProfileService {
       user.lastName = updateProfileDto.lastName;
     }
     if (updateProfileDto.email !== undefined) {
+      if (updateProfileDto.email !== user.email) {
+        user.isEmailVerified = false;
+        user.emailVerifiedAt = null as any;
+      }
       user.email = updateProfileDto.email;
     }
     if (updateProfileDto.phoneNumber !== undefined) {
+      if (updateProfileDto.phoneNumber !== user.phoneNumber) {
+        user.isPhoneVerified = false;
+        user.phoneVerifiedAt = null as any;
+      }
       user.phoneNumber = updateProfileDto.phoneNumber;
     }
 
@@ -431,18 +455,11 @@ export class ProfileService {
       throw new NotFoundException('User not found');
     }
 
-    // Validate file type
-    if (!file.mimetype?.match(/^image\/(jpeg|png|gif|jpg|webp)$/)) {
-      throw new BadRequestException(
-        'Invalid file type. Only images (jpeg, png, gif, webp) are allowed'
-      );
-    }
-
-    // Validate file size (5MB max)
-    const maxSize = 5 * 1024 * 1024;
-    if (file.size && file.size > maxSize) {
-      throw new BadRequestException('File size exceeds the 5MB limit');
-    }
+    const { contentType, safeName } = validateUpload(
+      file,
+      IMAGE_KINDS,
+      IMAGE_MAX_BYTES
+    );
 
     // Delete old profile picture if exists
     if (user.profilePictureKey) {
@@ -455,17 +472,16 @@ export class ProfileService {
     }
 
     // Generate S3 key
-    const key = `users/${userId}/profile-picture/${Date.now()}-${(file.originalname || 'profile').replace(/\s+/g, '_')}`;
+    const key = `users/${userId}/profile-picture/${safeName}`;
 
     // Upload to S3
     const uploadResult = await this.s3StorageService.upload({
       key,
       body: file.buffer,
-      contentType: file.mimetype,
+      contentType,
       acl: 'public-read',
       metadata: {
         userId,
-        original_filename: file.originalname || '',
         type: 'profile-picture'
       }
     });
@@ -512,103 +528,26 @@ export class ProfileService {
   }
 
   private async addSignupCashbackAmount(user: User) {
-    console.log(
-      '[Signup Cashback] Starting cashback process for user:',
-      user.id
-    );
-    console.log('[Signup Cashback] User email:', user.email);
-    console.log('[Signup Cashback] Cashback amount:', this.registrationReward);
-
     try {
-      console.log(
-        '[Signup Cashback] Step 1: Finding wallet for user:',
-        user.id
-      );
       let wallet = await this.userWalletService.findOneByUserId(user.id);
-      console.log(
-        '[Signup Cashback] Step 1 Result - Wallet found:',
-        wallet ? 'YES' : 'NO'
-      );
-      console.log(
-        '[Signup Cashback] Step 1 Result - Wallet data:',
-        JSON.stringify(wallet, null, 2)
-      );
 
       // Create wallet if it doesn't exist
       if (!wallet) {
-        console.log(
-          '[Signup Cashback] Step 2: Creating new wallet for user:',
-          user.id
-        );
         await this.userWalletService.create({ user_id: user.id });
         this.logger.log(`User wallet created for user ${user.id}`);
-        console.log('[Signup Cashback] Step 2: Wallet created successfully');
 
-        console.log('[Signup Cashback] Step 3: Fetching newly created wallet');
         wallet = await this.userWalletService.findOneByUserId(user.id);
-        console.log(
-          '[Signup Cashback] Step 3 Result - New wallet data:',
-          JSON.stringify(wallet, null, 2)
-        );
-      } else {
-        console.log(
-          '[Signup Cashback] Step 2: Wallet already exists, skipping creation'
-        );
       }
-
-      // Log current balance before increment
-      console.log('[Signup Cashback] Step 4: Current wallet balance');
-      console.log(
-        '[Signup Cashback] Step 4 - Raw balance value:',
-        wallet.balance
-      );
-      console.log(
-        '[Signup Cashback] Step 4 - Balance type:',
-        typeof wallet.balance
-      );
-
-      // Update wallet balance and get updated wallet (incrementBalance handles the addition)
-      console.log('[Signup Cashback] Step 5: Incrementing wallet balance');
-      console.log('[Signup Cashback] Step 5 - User ID:', user.id);
-      console.log(
-        '[Signup Cashback] Step 5 - Amount to add:',
-        this.registrationReward
-      );
 
       const updatedWallet = await this.userWalletService.incrementBalance(
         user.id,
         this.registrationReward
       );
 
-      console.log('[Signup Cashback] Step 5 Result - Increment completed');
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated wallet data:',
-        JSON.stringify(updatedWallet, null, 2)
-      );
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated balance value:',
-        updatedWallet.balance
-      );
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated balance type:',
-        typeof updatedWallet.balance
-      );
-
       // Get the actual balance after increment (incrementBalance already did the calculation)
-      console.log(
-        '[Signup Cashback] Step 6: Getting final balance from updated wallet'
-      );
       const balanceAfter = Number(updatedWallet.balance) || 0;
-      console.log(
-        '[Signup Cashback] Step 6 Result - Balance after:',
-        balanceAfter
-      );
 
-      // Create transaction record
-      console.log(
-        '[Signup Cashback] Step 7: Creating wallet transaction record'
-      );
-      console.log('[Signup Cashback] Step 7 - Transaction data:', {
+      await this.walletTransactionsService.createCredit({
         user_wallet_id: wallet.id,
         amount: this.registrationReward,
         balance_after: balanceAfter,
@@ -618,46 +557,13 @@ export class ProfileService {
         description: 'Signup bonus - First 50 users reward'
       });
 
-      const transaction = await this.walletTransactionsService.createCredit({
-        user_wallet_id: wallet.id,
-        amount: this.registrationReward,
-        balance_after: balanceAfter,
-        source: 'SIGNUP_BONUS',
-        reference_type: 'USER',
-        reference_id: user.id,
-        description: 'Signup bonus - First 50 users reward'
-      });
-
-      console.log(
-        '[Signup Cashback] Step 7 Result - Transaction created:',
-        JSON.stringify(transaction, null, 2)
-      );
-
-      console.log(
-        '[Signup Cashback] Step 8: Cashback process completed successfully'
-      );
       // Get previous balance for summary (from original wallet)
-      const previousBalance = Number(wallet.balance) || 0;
-
-      console.log('[Signup Cashback] Final Summary:', {
-        userId: user.id,
-        userEmail: user.email,
-        cashbackAmount: this.registrationReward,
-        previousBalance: previousBalance,
-        newBalance: balanceAfter,
-        transactionId: transaction?.id || 'N/A'
-      });
 
       this.logger.log(
         `Signup cashback ₹${this.registrationReward} credited to user ${user.id}. New balance: ₹${balanceAfter}`
       );
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      console.error('[Signup Cashback] ERROR - Failed to credit cashback');
-      console.error('[Signup Cashback] ERROR - User ID:', user.id);
-      console.error('[Signup Cashback] ERROR - User email:', user.email);
-      console.error('[Signup Cashback] ERROR - Error details:', err);
-      console.error('[Signup Cashback] ERROR - Error stack:', err.stack);
 
       this.logger.error(
         `Failed to credit signup cashback for user ${user.id}`,
@@ -671,87 +577,38 @@ export class ProfileService {
     referredUserId: string,
     referralCode: string
   ) {
-    console.log(
-      '[Referral Reward] Starting referral reward process for referrer:',
-      referrerUserId
-    );
-    console.log('[Referral Reward] Referred user ID:', referredUserId);
-    console.log('[Referral Reward] Referral code used:', referralCode);
-    console.log('[Referral Reward] Reward amount:', this.refferralBonus);
-
     try {
       // Find referrer user
-      console.log(
-        '[Referral Reward] Step 1: Finding referrer user:',
-        referrerUserId
-      );
       const referrer = await this.userRepository.findOne({
         where: { id: referrerUserId }
       });
 
       if (!referrer) {
-        console.error('[Referral Reward] ERROR - Referrer user not found');
         this.logger.error(`Referrer user ${referrerUserId} not found`);
         return;
       }
 
-      console.log('[Referral Reward] Step 1 Result - Referrer found:', referrer.email);
-
       // Find wallet for referrer
-      console.log(
-        '[Referral Reward] Step 2: Finding wallet for referrer:',
-        referrerUserId
-      );
       let wallet = await this.userWalletService.findOneByUserId(referrerUserId);
-      console.log(
-        '[Referral Reward] Step 2 Result - Wallet found:',
-        wallet ? 'YES' : 'NO'
-      );
 
       // Create wallet if it doesn't exist
       if (!wallet) {
-        console.log(
-          '[Referral Reward] Step 3: Creating new wallet for referrer:',
-          referrerUserId
-        );
         await this.userWalletService.create({ user_id: referrerUserId });
         this.logger.log(`User wallet created for referrer ${referrerUserId}`);
-        console.log('[Referral Reward] Step 3: Wallet created successfully');
 
         wallet = await this.userWalletService.findOneByUserId(referrerUserId);
-        console.log(
-          '[Referral Reward] Step 3 Result - New wallet data:',
-          JSON.stringify(wallet, null, 2)
-        );
-      } else {
-        console.log(
-          '[Referral Reward] Step 3: Wallet already exists, skipping creation'
-        );
       }
 
       // Log current balance before increment
-      console.log('[Referral Reward] Step 4: Current wallet balance');
-      const previousBalance = Number(wallet.balance) || 0;
-      console.log('[Referral Reward] Step 4 - Current balance:', previousBalance);
-
-      // Increment wallet balance
-      console.log('[Referral Reward] Step 5: Incrementing wallet balance');
-      console.log('[Referral Reward] Step 5 - Amount to add:', this.refferralBonus);
 
       const updatedWallet = await this.userWalletService.incrementBalance(
         referrerUserId,
         this.refferralBonus
       );
 
-      console.log('[Referral Reward] Step 5 Result - Increment completed');
       const balanceAfter = Number(updatedWallet.balance) || 0;
-      console.log('[Referral Reward] Step 5 Result - Updated balance:', balanceAfter);
 
-      // Create transaction record
-      console.log(
-        '[Referral Reward] Step 6: Creating wallet transaction record'
-      );
-      console.log('[Referral Reward] Step 6 - Transaction data:', {
+      await this.walletTransactionsService.createCredit({
         user_wallet_id: wallet.id,
         amount: this.refferralBonus,
         balance_after: balanceAfter,
@@ -759,36 +616,6 @@ export class ProfileService {
         reference_type: 'USER',
         reference_id: referredUserId,
         description: `Referral bonus - User referred with code ${referralCode}`
-      });
-
-      const transaction = await this.walletTransactionsService.createCredit({
-        user_wallet_id: wallet.id,
-        amount: this.refferralBonus,
-        balance_after: balanceAfter,
-        source: 'REFERRAL_BONUS',
-        reference_type: 'USER',
-        reference_id: referredUserId,
-        description: `Referral bonus - User referred with code ${referralCode}`
-      });
-
-      console.log(
-        '[Referral Reward] Step 6 Result - Transaction created:',
-        JSON.stringify(transaction, null, 2)
-      );
-
-      console.log(
-        '[Referral Reward] Step 7: Referral reward process completed successfully'
-      );
-
-      console.log('[Referral Reward] Final Summary:', {
-        referrerUserId: referrerUserId,
-        referrerEmail: referrer.email,
-        referredUserId: referredUserId,
-        referralCode: referralCode,
-        rewardAmount: this.refferralBonus,
-        previousBalance: previousBalance,
-        newBalance: balanceAfter,
-        transactionId: transaction?.id || 'N/A'
       });
 
       this.logger.log(
@@ -796,11 +623,6 @@ export class ProfileService {
       );
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      console.error('[Referral Reward] ERROR - Failed to credit referral reward');
-      console.error('[Referral Reward] ERROR - Referrer User ID:', referrerUserId);
-      console.error('[Referral Reward] ERROR - Referred User ID:', referredUserId);
-      console.error('[Referral Reward] ERROR - Error details:', err);
-      console.error('[Referral Reward] ERROR - Error stack:', err.stack);
 
       this.logger.error(
         `Failed to credit referral reward for referrer ${referrerUserId}`,
@@ -851,6 +673,9 @@ export class ProfileService {
 
     const total = await queryBuilder.getCount();
 
+    // Only to derive hasPassword; the hash itself is never returned
+    queryBuilder.addSelect('user.password');
+
     if (limit > 0) {
       queryBuilder.skip((page - 1) * limit).take(limit);
     }
@@ -866,7 +691,6 @@ export class ProfileService {
       limit: limit > 0 ? limit : total
     };
   }
-
 
   private toUserListItemDto(user: User): UserListItemDto {
     return {
@@ -929,7 +753,8 @@ export class ProfileService {
 
   async updatePassword(
     userId: string,
-    dto: UpdatePasswordDto
+    dto: UpdatePasswordDto,
+    currentSessionId?: string
   ): Promise<UpdatePasswordResponseDto> {
     const { currentPassword, newPassword, confirmPassword } = dto;
 
@@ -967,6 +792,12 @@ export class ProfileService {
     // Hash and save new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     await this.userRepository.update(userId, { password: hashedPassword });
+
+    // Sign out every other device
+    await this.deviceSessions.deactivateAllUserSessions(
+      userId,
+      currentSessionId
+    );
 
     this.logger.log(`Password updated for user ${userId}`);
 

@@ -3,12 +3,13 @@ import {
   IsEmail,
   IsNotEmpty,
   IsString,
-  MinLength,
   MaxLength,
   IsOptional,
   Matches,
   Length
 } from 'class-validator';
+import { IsNewPassword } from '../../../../common/security/password-policy';
+import { EmptyToUndefined } from '../../../../common/security/empty-to-undefined';
 
 export class RegisterDto {
   @ApiProperty({
@@ -16,6 +17,7 @@ export class RegisterDto {
     example: 'newuser@example.com',
     required: false
   })
+  @EmptyToUndefined()
   @IsEmail({}, { message: 'Please provide a valid email address' })
   @IsOptional()
   email?: string;
@@ -40,14 +42,15 @@ export class RegisterDto {
   otp: string;
 
   @ApiProperty({
-    description: 'User password (optional; used mainly for admin accounts)',
-    example: 'password123',
-    minLength: 6,
+    description:
+      'Password for signing in with the mobile number (optional; min 8 chars, uppercase, lowercase, number, special char)',
+    example: 'NewPassword123!',
+    minLength: 8,
     required: false
   })
+  @EmptyToUndefined()
   @IsOptional()
-  @IsString({ message: 'Password must be a string' })
-  @MinLength(6, { message: 'Password must be at least 6 characters long' })
+  @IsNewPassword()
   password?: string;
 
   @ApiProperty({

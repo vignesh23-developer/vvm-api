@@ -47,6 +47,7 @@ const AMENITY_PATTERNS = [
   { pattern: /park|garden|playground/i, value: 'Park' },
   { pattern: /cctv|camera/i, value: 'CCTV' },
 ];
+import { lockContactDetails } from '../../property/properties/utils/public-listing.util';
 
 @Injectable()
 export class PropertySearchService {
@@ -813,9 +814,9 @@ export class PropertySearchService {
     const filter: any[] = [];
 
     // Verification Status
-    if (dto.is_verified === true) {
-      filter.push({ term: { approval_status: 'APPROVED' } });
-    } else if (dto.is_verified === false) {
+    // Only approved listings are public, so `is_verified: false` finds nothing
+    filter.push({ term: { approval_status: 'APPROVED' } });
+    if (dto.is_verified === false) {
       filter.push({
         bool: {
           must_not: [
@@ -1182,7 +1183,7 @@ export class PropertySearchService {
   private transformToApiFormat(hit: { _id: string; _score: number; _source: any }): any {
     const source = hit._source;
 
-    return {
+    return lockContactDetails({
       id: source.id,
       title: source.title,
       description: source.description,
@@ -1257,7 +1258,7 @@ export class PropertySearchService {
       plot_available_count: source.plot_available_count ?? null,
       layout_total_sqft: source.layout_total_sqft ?? null,
       _score: hit._score,
-    };
+    });
   }
 
   /**

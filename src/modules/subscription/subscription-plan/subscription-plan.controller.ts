@@ -1,7 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SubscriptionPlanService } from './services/subscription-plan.service';
 import { CreateSubscriptionPlanDto, PlanItemConfigDto, UpdateSubscriptionPlanDto } from './dto/subscription-plan.dto';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('subscription-plans')
 @Controller('subscription-plans')
@@ -24,6 +28,9 @@ export class SubscriptionPlanController {
     return this.service.findOne(Number(id), includeItems);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Post()
   @ApiOperation({ summary: 'Create subscription plan' })
   @ApiBody({
@@ -51,6 +58,9 @@ export class SubscriptionPlanController {
     return this.service.create(dto);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Put(':id')
   @ApiOperation({ summary: 'Update subscription plan' })
   @ApiParam({ name: 'id', example: 1 })
@@ -58,6 +68,9 @@ export class SubscriptionPlanController {
     return this.service.update(Number(id), dto);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Delete(':id')
   @ApiOperation({ summary: 'Delete subscription plan' })
   @ApiParam({ name: 'id', example: 1 })
@@ -65,6 +78,9 @@ export class SubscriptionPlanController {
     return this.service.remove(Number(id));
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Post(':planId/items')
   @ApiOperation({ summary: 'Add/replace items for plan' })
   @ApiParam({ name: 'planId', example: 1 })
@@ -76,6 +92,9 @@ export class SubscriptionPlanController {
     return this.service.replacePlanItems(Number(planId), items || []);
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Put(':planId/items/:itemId')
   @ApiOperation({ summary: 'Update plan item config' })
   @ApiParam({ name: 'planId', example: 1 })
@@ -88,6 +107,9 @@ export class SubscriptionPlanController {
     return this.service.updatePlanItem(Number(planId), Number(itemId), patch || {});
   }
 
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Delete(':planId/items/:itemId')
   @ApiOperation({ summary: 'Delete item from plan' })
   @ApiParam({ name: 'planId', example: 1 })

@@ -4,6 +4,8 @@ import type { Response } from 'express';
 import { PaymentTransactionsService } from '../services/payment-transactions.service';
 import { InvoiceGeneratorService } from '../services/invoice-generator.service';
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
+import { RolesGuard } from 'src/modules/auth/guards/roles.guard';
+import { Roles } from 'src/modules/auth/decorators/roles.decorator';
 import { CurrentUser } from 'src/modules/auth/decorators/current-user.decorator';
 import { UserType } from 'src/modules/users/enums/usertype';
 
@@ -123,6 +125,8 @@ export class PaymentTransactionsController {
   }
 
   @Get('analytics')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN')
   @ApiOperation({ summary: 'Get payment transaction analytics (counts and growth percentages)' })
   @ApiResponse({
     status: 200,

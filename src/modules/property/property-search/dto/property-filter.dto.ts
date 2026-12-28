@@ -71,7 +71,10 @@ export class PropertyFilterDto {
   @IsOptional()
   featured?: boolean;
 
-  @ApiPropertyOptional({ description: 'Only published properties' })
+  @ApiPropertyOptional({
+    description: 'Has no effect: only approved, published properties are returned',
+    deprecated: true
+  })
   @IsBoolean()
   @IsOptional()
   published?: boolean = true;

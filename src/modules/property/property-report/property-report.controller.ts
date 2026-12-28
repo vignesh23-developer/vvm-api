@@ -189,9 +189,9 @@ export class PropertyReportController {
   })
   async stats(
     @CurrentUser() user: any,
-    @Query('filterByRole') filterByRole?: string
+    @Query('filterByRole') _filterByRole?: string
   ) {
-    return this.service.stats(user, filterByRole === 'true');
+    return this.service.stats(user);
   }
 
   // NEW ENDPOINT
@@ -219,7 +219,7 @@ export class PropertyReportController {
   @ApiOperation({
     summary: 'Get report details',
     description:
-      'Get report details. Use checkAccess=true for role-based access check.'
+      'Get report details. Listing owner or admin only.'
   })
   @ApiResponse({
     status: 200,
@@ -236,16 +236,16 @@ export class PropertyReportController {
   async get(
     @Param('id') id: string,
     @CurrentUser() user: any,
-    @Query('checkAccess') checkAccess?: string
+    @Query('checkAccess') _checkAccess?: string
   ) {
-    return this.service.get(id, user, checkAccess === 'true');
+    return this.service.get(id, user);
   }
 
   @Put(':id/resolve')
   @ApiOperation({
     summary: 'Resolve a report',
     description:
-      'Resolve a report. Use checkAdmin=true to restrict to admin only.'
+      'Resolve a report. Admin only.'
   })
   @ApiResponse({ status: 200, description: 'Report resolved successfully' })
   @ApiResponse({ status: 404, description: 'Report not found' })
@@ -254,7 +254,7 @@ export class PropertyReportController {
     name: 'checkAdmin',
     required: false,
     type: Boolean,
-    description: 'Restrict to admin only (default: false)'
+    description: 'Deprecated: always admin only'
   })
   @ApiBody({
     schema: {
@@ -282,15 +282,14 @@ export class PropertyReportController {
     @Param('id') id: string,
     @Body() body: { resolution_notes?: string; resolution_action?: string },
     @CurrentUser() user: any,
-    @Query('checkAdmin') checkAdmin?: string
+    @Query('checkAdmin') _checkAdmin?: string
   ) {
     return this.service.resolve(
       id,
       user.id,
       body?.resolution_notes,
       body?.resolution_action,
-      user,
-      checkAdmin === 'true'
+      user
     );
   }
 
@@ -298,7 +297,7 @@ export class PropertyReportController {
   @ApiOperation({
     summary: 'Dismiss a report',
     description:
-      'Dismiss a report. Use checkAdmin=true to restrict to admin only.'
+      'Dismiss a report. Admin only.'
   })
   @ApiResponse({ status: 200, description: 'Report dismissed successfully' })
   @ApiResponse({ status: 404, description: 'Report not found' })
@@ -307,7 +306,7 @@ export class PropertyReportController {
     name: 'checkAdmin',
     required: false,
     type: Boolean,
-    description: 'Restrict to admin only (default: false)'
+    description: 'Deprecated: always admin only'
   })
   @ApiBody({
     schema: {
@@ -324,14 +323,13 @@ export class PropertyReportController {
     @Param('id') id: string,
     @Body() body: { resolution_notes?: string },
     @CurrentUser() user: any,
-    @Query('checkAdmin') checkAdmin?: string
+    @Query('checkAdmin') _checkAdmin?: string
   ) {
     return this.service.dismiss(
       id,
       user.id,
       body?.resolution_notes,
-      user,
-      checkAdmin === 'true'
+      user
     );
   }
 }

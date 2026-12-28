@@ -27,7 +27,9 @@ describe('RolesService', () => {
           useValue: mockRepository
         }
       ]
-    }).compile();
+    })
+      .useMocker(() => ({}))
+      .compile();
 
     service = module.get<RolesService>(RolesService);
     repository = module.get<Repository<Role>>(getRepositoryToken(Role));
