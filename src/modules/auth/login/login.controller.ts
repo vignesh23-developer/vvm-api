@@ -8,7 +8,9 @@ import { PublicTokenGuard } from '../guards/public-token.guard';
 import { AccessJwtGuard } from '../guards/access-jwt.guard';
 import { RefreshJwtGuard } from '../guards/refresh-jwt.guard';
 import type { Response, Request } from 'express';
-import { DeviceType } from '../../shared';
+import { DeviceType } from '../../shared/enums/device-type.enum';
+import { CurrentUser } from '../decorators/current-user.decorator';
+import { AuthThrottle } from '../../../common/security/throttle';
 
 @ApiTags('Auth')
 @Controller('login')
@@ -36,7 +38,7 @@ export class LoginController {
       phoneLogin: {
         summary: 'Login with phone number',
         value: {
-          phoneNumber: '+919884562624',
+          phoneNumber: '+919876543210',
           password: 'password123',
           device: {
             deviceType: 'mobile',
@@ -53,10 +55,11 @@ export class LoginController {
     includeAuth: false,
     includeValidation: true
   })
+  @AuthThrottle()
   @Post()
   @HttpCode(HttpStatus.OK)
-  login(@Body() loginDto: LoginRequestDto): Promise<LoginResponseDto> {
-    return this.loginService.login(loginDto);
+  login(@Body() loginDto: LoginRequestDto, @Req() req: Request): Promise<LoginResponseDto> {
+    return this.loginService.login(loginDto, req.ip, req.headers['user-agent']);
   }
 
   @ApiOperation({ summary: 'Send OTP to mobile number (login or registration)' })
@@ -67,16 +70,17 @@ export class LoginController {
       example1: {
         summary: 'Send OTP for any phone number',
         value: {
-          phoneNumber: '+919884562624',
+          phoneNumber: '+919876543210',
           otpTypes: ['whatsapp_otp', 'sms_otp']
         }
       }
     }
   })
+  @AuthThrottle()
   @Post('send-otp')
   @HttpCode(HttpStatus.OK)
-  sendOtp(@Body() mobileOtpDto: MobileOtpLoginDto): Promise<{ message: string, isExistingUser: boolean }> {
-    return this.loginService.sendLoginOtp(mobileOtpDto.phoneNumber, mobileOtpDto.otpTypes);
+  sendOtp(@Body() mobileOtpDto: MobileOtpLoginDto, @Req() req: Request): Promise<{ message: string, isExistingUser: boolean }> {
+    return this.loginService.sendLoginOtp(mobileOtpDto.phoneNumber, mobileOtpDto.otpTypes, req.ip, req.headers['user-agent']);
   }
 
   @ApiOperation({ summary: 'Verify OTP (auto-login or auto-register then login)' })
@@ -87,7 +91,7 @@ export class LoginController {
       existingUser: {
         summary: 'Existing user login (mobile)',
         value: {
-          phoneNumber: '+919884562624',
+          phoneNumber: '+919876543210',
           otp: '111111',
           device: {
             deviceType: 'mobile',
@@ -100,12 +104,12 @@ export class LoginController {
       newUser: {
         summary: 'First-time user registration via OTP (then login)',
         value: {
-          phoneNumber: '+919884562624',
+          phoneNumber: '+919876543210',
           otp: '111111',
           user: {
-            email: 'dineshrightnow@gmail.com',
-            firstName: 'Dinesh',
-            lastName: 'Jaganmohan'
+            email: 'user@example.com',
+            firstName: 'John',
+            lastName: 'Doe'
           },
           device: {
             deviceType: 'mobile',
@@ -122,10 +126,11 @@ export class LoginController {
     includeAuth: false,
     includeValidation: true
   })
+  @AuthThrottle()
   @Post('verify-otp')
   @HttpCode(HttpStatus.OK)
-  verifyOtp(@Body() verifyOtpDto: VerifyOtpDto): Promise<LoginResponseDto> {
-    return this.loginService.verifyLoginOtp(verifyOtpDto);
+  verifyOtp(@Body() verifyOtpDto: VerifyOtpDto, @Req() req: Request): Promise<LoginResponseDto> {
+    return this.loginService.verifyLoginOtp(verifyOtpDto, req.ip, req.headers['user-agent']);
   }
 
   @ApiOperation({ summary: 'Refresh JWT tokens' })
@@ -141,8 +146,8 @@ export class LoginController {
   @UseGuards(RefreshJwtGuard)
   @Post('refresh-token')
   @HttpCode(HttpStatus.OK)
-  refreshToken(@Body() dto: RefreshTokenDto): Promise<LoginResponseDto> {
-    return this.loginService.refreshTokens(dto.userId, dto.deviceType);
+  refreshToken(@CurrentUser() user: any, @Body() dto: RefreshTokenDto): Promise<LoginResponseDto> {
+    return this.loginService.refreshTokens(user, dto.userId);
   }
 
   @ApiOperation({ summary: 'Sign out user (invalidate session if applicable)' })
@@ -153,8 +158,8 @@ export class LoginController {
   @UseGuards(AccessJwtGuard)
   @Post('sign-out')
   @HttpCode(HttpStatus.OK)
-  signOut(@Body() dto: SignOutDto): Promise<{ message: string }> {
-    return this.loginService.signOut(dto.userId);
+  signOut(@CurrentUser() user: any, @Body() dto: SignOutDto): Promise<{ message: string }> {
+    return this.loginService.signOut(user.id, dto.deviceId, user.sid);
   }
 
   @ApiOperation({ summary: 'Upgrade to JWT from token-based auth' })
@@ -170,8 +175,8 @@ export class LoginController {
   @UseGuards(PublicTokenGuard)
   @Post('upgrade-jwt')
   @HttpCode(HttpStatus.OK)
-  upgradeJwt(@Body() dto: UpgradeJwtDto): Promise<LoginResponseDto> {
-    return this.loginService.upgradeJwtAuthByUserId(dto.userId, dto.rolesAllowed ?? ['USER'], dto.deviceType);
+  upgradeJwt(@Req() req: any, @Body() dto: UpgradeJwtDto): Promise<LoginResponseDto> {
+    return this.loginService.upgradeJwtAuthByUserId(req.user?.userId, dto.userId, dto.rolesAllowed ?? ['USER'], dto.deviceType);
   }
 
   @ApiOperation({ summary: 'Initiate Google OAuth login' })
@@ -214,6 +219,8 @@ export class LoginController {
   ): Promise<void> {
     const result = await this.loginService.googleCallBack(code, state);
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    // The redirect URL carries credentials: keep it out of caches
+    res.setHeader('Cache-Control', 'no-store');
 
     if (result.isExistingUser) {
       // CASE 1: Existing user (login success)
@@ -225,7 +232,7 @@ export class LoginController {
       // CASE 2: New user (registration required)
       const referralParam = result.referralCode ? `&referralCode=${encodeURIComponent(result.referralCode)}` : '';
       const redirectUrl = `${frontendUrl}/signup` +
-        `?googleId=${result.googleId}` +
+        `?googleId=${encodeURIComponent(result.googleId || '')}` +
         `&email=${encodeURIComponent(result.email || '')}` +
         referralParam;
       res.redirect(redirectUrl);

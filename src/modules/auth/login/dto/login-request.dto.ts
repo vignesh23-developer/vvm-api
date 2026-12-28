@@ -7,10 +7,14 @@ import {
   IsOptional,
   Matches,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+import { EmptyToUndefined } from '../../../../common/security/empty-to-undefined';
 import { DeviceInfoDto } from './device-info.dto';
 
 export class LoginRequestDto {
+  @EmptyToUndefined()
   @IsOptional()
   @IsEmail({}, { message: 'Please provide a valid email address' })
   @ApiProperty({
@@ -20,6 +24,7 @@ export class LoginRequestDto {
   })
   email?: string;
 
+  @EmptyToUndefined()
   @IsOptional()
   @IsString()
   @Matches(/^\+?[1-9]\d{1,14}$/, {
@@ -27,7 +32,7 @@ export class LoginRequestDto {
   })
   @ApiProperty({
     example: '+1234567890',
-    description: 'User phone number',
+    description: 'Mobile number, the login ID of users without an email address',
     required: false
   })
   phoneNumber?: string;
@@ -42,6 +47,8 @@ export class LoginRequestDto {
   password: string;
 
   @IsOptional()
+  @ValidateNested()
+  @Type(() => DeviceInfoDto)
   @ApiProperty({
     type: DeviceInfoDto,
     required: false,

@@ -32,7 +32,7 @@ import {
   RecordFeatureUsageDto,
 } from './dto/user-subscription.dto';
 
-import { CurrentUser } from 'src/modules/auth';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 
 import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
 
@@ -311,7 +311,7 @@ export class UserSubscriptionController {
   ) {
     this.assertUserOwnership(userId, user);
 
-    return this.userSubService.verifySubscription(dto);
+    return this.userSubService.verifySubscription(userId, dto);
   }
 
   // ---------------------------------------------------------

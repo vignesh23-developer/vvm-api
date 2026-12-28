@@ -5,6 +5,7 @@ import { ApiStandardResponses } from '../../../common';
 import { RegisterDto, RegisterResponseDto } from './dto';
 import { SendRegistrationOtpDto } from './dto/send-registration-otp.dto';
 import type { Request } from 'express';
+import { AuthThrottle } from '../../../common/security/throttle';
 
 @ApiTags('Auth')
 @Controller('register')
@@ -21,6 +22,7 @@ export class RegisterController {
     includeAuth: false,
     includeValidation: true
   })
+  @AuthThrottle()
   @Post('send-otp')
   @HttpCode(HttpStatus.OK)
   sendRegistrationOtp(
@@ -48,12 +50,12 @@ export class RegisterController {
         }
       },
       withPassword: {
-        summary: 'Register with optional password',
+        summary: 'Register with a password, to sign in with the mobile number',
         value: {
           phoneNumber: '+1234567890',
           otp: '123456',
           email: 'newuser@example.com',
-          password: 'password123',
+          password: 'NewPassword123!',
           firstName: 'John',
           lastName: 'Doe'
         }
@@ -66,6 +68,7 @@ export class RegisterController {
     includeValidation: true,
     includeConflict: true
   })
+  @AuthThrottle()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   register(@Body() registerDto: RegisterDto): Promise<RegisterResponseDto> {

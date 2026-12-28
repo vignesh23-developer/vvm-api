@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
+import { createHash, randomUUID } from 'crypto';
 import { DeviceType } from '../../shared/enums/device-type.enum';
 
 export enum TokenType {
@@ -65,14 +66,16 @@ export class JwtAuthService {
     userId: string,
     roles: string[],
     deviceType: string | DeviceType = DeviceType.WEB,
-    rememberMe = false
+    rememberMe = false,
+    sessionId?: string
   ): { accessToken: string; refreshToken: string; expiresIn: number } {
     const normalizedDeviceType = this.normalizeDeviceType(deviceType);
 
     const basePayload = {
       sub: userId,
       roles,
-      dt: normalizedDeviceType
+      dt: normalizedDeviceType,
+      ...(sessionId ? { sid: sessionId } : {})
     };
 
     const accessTtl = this.getAccessTtl(normalizedDeviceType);
@@ -84,7 +87,8 @@ export class JwtAuthService {
     );
 
     const refreshToken = this.jwt.sign(
-      { ...basePayload, typ: TokenType.REFRESH },
+      // jti: two refresh tokens issued in the same second must still differ
+      { ...basePayload, typ: TokenType.REFRESH, jti: randomUUID() },
       { expiresIn: refreshTtl } as JwtSignOptions
     );
 
@@ -117,10 +121,32 @@ export class JwtAuthService {
     return { accessToken, expiresIn: accessTtl };
   }
 
+  // SHA-256, not bcrypt: bcrypt ignores everything after 72 bytes, which is
+  // the part of a JWT that differs between two tokens of the same user.
+  static hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  // Proof that Google confirmed this identity, carried through the signup form.
+  issueGoogleSignupToken(googleId: string, email?: string): string {
+    return this.jwt.sign({ typ: 'google-signup', gid: googleId, email }, {
+      expiresIn: 30 * 60
+    } as JwtSignOptions);
+  }
+
+  verifyGoogleSignupToken(
+    token: string
+  ): { googleId: string; email?: string } | null {
+    const payload = this.verifyToken(token);
+    return payload?.typ === 'google-signup' && payload.gid
+      ? { googleId: payload.gid, email: payload.email }
+      : null;
+  }
+
   // Verify and decode token
   verifyToken(token: string): any {
     try {
-      return this.jwt.verify(token);
+      return this.jwt.verify(token, { algorithms: ['HS256'] });
     } catch (error) {
       return null;
     }

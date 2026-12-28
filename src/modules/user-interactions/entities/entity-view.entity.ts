@@ -8,7 +8,7 @@ import {
   JoinColumn,
   Index,
 } from 'typeorm';
-import { User } from '../../users';
+import { User } from '../../users/entities/user.entity';
 
 @Entity('entity_views')
 @Index(['user_id', 'entity_type', 'entity_id'], { unique: true })

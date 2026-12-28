@@ -194,10 +194,18 @@ export class AdApprovalService {
   }
 
   async requestChanges(adId: string, adminId: string, dto: RequestChangesDto) {
-    const approval = await this.adApprovalRepo.findOne({
-      where: { ad_id: adId, status: 'PENDING' },
-    });
-    if (!approval) throw new NotFoundException('No pending approval found for this ad');
+    const ad = await this.adRepo.findOne({ where: { id: adId } });
+    if (!ad) throw new NotFoundException('Ad not found');
+
+    // A new ad has no approval record until its first review
+    const approval =
+      (await this.adApprovalRepo.findOne({
+        where: { ad_id: adId },
+        order: { created_at: 'DESC' }
+      })) ??
+      (await this.adApprovalRepo.save(
+        this.adApprovalRepo.create({ ad_id: adId, status: 'PENDING' })
+      ));
 
     await this.adApprovalRepo.update(approval.id, {
       status: 'CHANGES_REQUESTED',
@@ -212,6 +220,7 @@ export class AdApprovalService {
       is_published: false,
       published_at: undefined as any,
     });
+    await this.adIndexingService.updateAd(adId);
 
     return this.adApprovalRepo.findOne({ where: { id: approval.id }, relations: { ad: true } });
   }

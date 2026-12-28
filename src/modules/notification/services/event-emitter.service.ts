@@ -55,8 +55,6 @@ export class EventEmitterService implements OnModuleDestroy {
     response.setHeader('Cache-Control', 'no-cache');
     response.setHeader('Connection', 'keep-alive');
     response.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
-    response.setHeader('Access-Control-Allow-Origin', '*');
-    response.setHeader('Access-Control-Allow-Credentials', 'true');
 
     // Send initial connection message
     this.sendSSE(response, {

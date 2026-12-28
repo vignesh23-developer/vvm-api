@@ -29,6 +29,12 @@ import { CreateAgentCompanyProfileDto } from './dto/create-agent-company-profile
 import { UpdateAgentCompanyProfileDto } from './dto/update-agent-company-profile.dto';
 import { ValidateProfileNameDto } from './dto/validate-profile-name.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { assertOwnerOrAdmin, isAdmin } from '../../../common/security/access';
+import {
+  IMAGE_MAX_BYTES,
+  uploadLimits
+} from '../../../common/security/file-validation';
 import type { UploadLogoMetaType } from './type/upload-logo-meta.type';
 import type { UploadedFile } from '../../property/property-media/types/uploaded-file';
 
@@ -90,7 +96,15 @@ export class AgentCompanyProfileController {
   @ApiOperation({ summary: 'Create a new agent company profile' })
   @ApiResponse({ status: 201, description: 'Profile created successfully' })
   @ApiResponse({ status: 409, description: 'Profile name already exists' })
-  async create(@Body() createAgentCompanyProfileDto: CreateAgentCompanyProfileDto) {
+  async create(
+    @Body() createAgentCompanyProfileDto: CreateAgentCompanyProfileDto,
+    @CurrentUser() user: any
+  ) {
+    assertOwnerOrAdmin(
+      user,
+      createAgentCompanyProfileDto.userId,
+      'You can only create your own company profile'
+    );
     if (createAgentCompanyProfileDto.profileName) {
       const exists = await this.agentCompanyProfileService.checkProfileNameExists(
         createAgentCompanyProfileDto.profileName
@@ -138,14 +152,16 @@ export class AgentCompanyProfileController {
   @ApiResponse({ status: 200, description: 'Logo uploaded successfully' })
   @ApiResponse({ status: 400, description: 'Invalid file type or size' })
   @ApiResponse({ status: 404, description: 'Profile not found' })
-  @UseInterceptors(FilesInterceptor('file', 1))
+  @UseInterceptors(FilesInterceptor('file', 1, uploadLimits(IMAGE_MAX_BYTES, 1)))
   @ApiConsumes('multipart/form-data')
   async uploadLogo(
     @Param('id') id: string,
-    @UploadedFiles() file: UploadedFile,
+    @CurrentUser() user: any,
+    @UploadedFiles() file: UploadedFile[],
     @Body() meta?: UploadLogoMetaType,
   ) {
-    if (!file) {
+    await this.agentCompanyProfileService.assertCanManage(id, user);
+    if (!file?.length) {
       throw new BadRequestException('No file uploaded');
     }
 
@@ -161,7 +177,17 @@ export class AgentCompanyProfileController {
   async update(
     @Param('id') id: string,
     @Body() updateAgentCompanyProfileDto: UpdateAgentCompanyProfileDto,
+    @CurrentUser() user: any
   ) {
+    await this.agentCompanyProfileService.assertCanManage(id, user);
+    if (!isAdmin(user)) {
+      // Verification, term and owner of a profile are decided by an admin.
+      // Dropped, not rejected: edit forms send the whole profile back.
+      delete updateAgentCompanyProfileDto.isVerified;
+      delete updateAgentCompanyProfileDto.isDeactivated;
+      delete updateAgentCompanyProfileDto.expiryDays;
+      delete updateAgentCompanyProfileDto.userId;
+    }
     if (updateAgentCompanyProfileDto.profileName) {
       const exists = await this.agentCompanyProfileService.checkProfileNameExistsForOthers(
         updateAgentCompanyProfileDto.profileName,
@@ -181,7 +207,8 @@ export class AgentCompanyProfileController {
   @ApiParam({ name: 'id', required: true, description: 'Agent company profile ID' })
   @ApiResponse({ status: 200, description: 'Profile deleted successfully' })
   @ApiResponse({ status: 404, description: 'Profile not found' })
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.agentCompanyProfileService.assertCanManage(id, user);
     return this.agentCompanyProfileService.remove(id);
   }
 }

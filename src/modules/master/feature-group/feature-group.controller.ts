@@ -5,13 +5,18 @@ import {
   Param,
   Patch,
   Post,
-  Query
+  Query,
+  UseGuards
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FeatureGroupsService } from './services/feature-groups.service';
 import { CreateFeatureGroupDto } from './dto/create-feature-group.dto';
 import { UpdateFeatureGroupDto } from './dto/update-feature-group.dto';
 import { FeatureGroupResponseDto } from './dto/feature-group-response.dto';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Feature Groups')
 @Controller('master/feature-groups')
@@ -91,6 +96,9 @@ export class FeatureGroupsController {
 
   @ApiOperation({ summary: 'Create feature group' })
   @ApiResponse({ status: 201, type: FeatureGroupResponseDto })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Post()
   create(@Body() dto: CreateFeatureGroupDto) {
     return this.service.create(dto);
@@ -99,6 +107,9 @@ export class FeatureGroupsController {
   @ApiOperation({ summary: 'Update feature group' })
   @ApiResponse({ status: 200, type: FeatureGroupResponseDto })
   @ApiResponse({ status: 404, description: 'Not Found' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateFeatureGroupDto) {
     return this.service.update(id, dto);
@@ -107,6 +118,9 @@ export class FeatureGroupsController {
   @ApiOperation({ summary: 'Update feature group active status' })
   @ApiQuery({ name: 'isActive', required: true, type: Boolean, example: false })
   @ApiResponse({ status: 200, type: FeatureGroupResponseDto })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Query('isActive') isActive: string) {
     return this.service.updateStatus(id, isActive === 'true');

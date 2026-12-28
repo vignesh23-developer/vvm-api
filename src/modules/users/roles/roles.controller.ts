@@ -8,6 +8,7 @@ import {
   Delete,
   HttpCode,
   HttpStatus,
+  UseGuards
 } from '@nestjs/common';
 import { 
   ApiTags, 
@@ -19,9 +20,15 @@ import {
 import { RolesService } from './services/roles.service';
 import { CreateRoleDto, UpdateRoleDto, RoleResponseDto } from './dto';
 import { ApiStandardResponses } from '../../../common';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
 
 @ApiTags('Roles')
 @ApiBearerAuth('JWT-auth')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('ADMIN')
 @Controller('roles')
 export class RolesController {
   constructor(private readonly rolesService: RolesService) {}

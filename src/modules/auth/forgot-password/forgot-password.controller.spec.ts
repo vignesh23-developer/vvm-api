@@ -8,7 +8,9 @@ describe('ForgotPasswordController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [ForgotPasswordController],
-    }).compile();
+    })
+      .useMocker(() => ({}))
+      .compile();
 
     controller = module.get<ForgotPasswordController>(
       ForgotPasswordController,

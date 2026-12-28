@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AdReport } from '../../entities/ad-report.entity';
 import { Ad } from '../../entities/ad.entity';
+import { canViewAd } from '../../ads/utils/public-ad.util';
 import { CreateAdReportDto } from '../dto/create-report.dto';
 import { UserType } from '../../../users/enums/usertype';
 
@@ -30,7 +31,9 @@ export class AdReportService {
 
   async create(adId: string, dto: CreateAdReportDto, reporterId?: string) {
     const ad = await this.adRepo.findOne({ where: { id: adId } });
-    if (!ad) throw new NotFoundException('Ad not found');
+    if (!ad || !canViewAd(ad, { id: reporterId })) {
+      throw new NotFoundException('Ad not found');
+    }
 
     // Prevent users from reporting their own ads
     if (reporterId && ad.owner_id === reporterId) {
@@ -45,7 +48,7 @@ export class AdReportService {
       evidence: dto.evidence,
       is_anonymous: !!dto.is_anonymous,
       severity: dto.severity ?? 1,
-      reporter_id: dto.reporter_id ?? reporterId,
+      reporter_id: reporterId,
     } as any);
     return this.reportRepo.save(created);
   }
@@ -115,8 +118,8 @@ export class AdReportService {
     };
   }
 
-  // UPDATED: Backward compatible get with optional access check
-  async get(id: string, currentUser?: CurrentUserType, checkAccess = false) {
+  // UPDATED: Listing owner or admin only
+  async get(id: string, currentUser: CurrentUserType) {
     const report = await this.reportRepo.findOne({
       where: { id },
       relations: { ad: true }
@@ -124,28 +127,23 @@ export class AdReportService {
 
     if (!report) throw new NotFoundException('Report not found');
 
-    // NEW: Access check (only when checkAccess=true)
-    if (checkAccess && currentUser) {
-      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
-      if (!isAdmin && report.ad?.owner_id !== currentUser.id) {
-        throw new ForbiddenException('You do not have access to this report');
-      }
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+    if (!isAdmin && report.ad?.owner_id !== currentUser.id) {
+      throw new ForbiddenException('You do not have access to this report');
     }
 
     return report;
   }
 
-  // UPDATED: Backward compatible resolve with optional admin check
+  // UPDATED: Admin only
   async resolve(
     id: string,
     reviewerId: string | undefined,
     resolution_notes?: string,
     resolution_action?: string,
-    currentUser?: CurrentUserType,
-    checkAdmin = false
+    currentUser?: CurrentUserType
   ) {
-    // NEW: Admin check (only when checkAdmin=true)
-    if (checkAdmin && currentUser && !currentUser.roles?.includes(UserType.ADMIN)) {
+    if (!currentUser?.roles?.includes(UserType.ADMIN)) {
       throw new ForbiddenException('Only admin can resolve reports');
     }
 
@@ -160,16 +158,14 @@ export class AdReportService {
     return this.reportRepo.findOne({ where: { id }, relations: { ad: true } });
   }
 
-  // UPDATED: Backward compatible dismiss with optional admin check
+  // UPDATED: Admin only
   async dismiss(
     id: string,
     reviewerId: string | undefined,
     resolution_notes?: string,
-    currentUser?: CurrentUserType,
-    checkAdmin = false
+    currentUser?: CurrentUserType
   ) {
-    // NEW: Admin check (only when checkAdmin=true)
-    if (checkAdmin && currentUser && !currentUser.roles?.includes(UserType.ADMIN)) {
+    if (!currentUser?.roles?.includes(UserType.ADMIN)) {
       throw new ForbiddenException('Only admin can dismiss reports');
     }
 
@@ -183,9 +179,9 @@ export class AdReportService {
     return this.reportRepo.findOne({ where: { id }, relations: { ad: true } });
   }
 
-  // UPDATED: Backward compatible stats with optional role filtering
-  async stats(currentUser?: CurrentUserType, filterByRole = false) {
-    const isAdmin = !filterByRole || !currentUser || currentUser.roles?.includes(UserType.ADMIN);
+  // UPDATED: Admins see all, others their own listings
+  async stats(currentUser: CurrentUserType) {
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
 
     const whereClause = isAdmin ? '1=1' : 'ad.owner_id = :userId';
     const params = isAdmin ? {} : { userId: currentUser.id };

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   ForbiddenException
@@ -9,13 +10,22 @@ import { Enquiry } from '../../entities/enquiry.entity';
 import { CreateEnquiryDto } from '../dto';
 import { EntityType } from '../../../search/saved-search/dto';
 import { Property } from '../../../property/entities/properties.entity';
+import {
+  canViewListing,
+  VISIBILITY_COLUMNS
+} from '../../../property/properties/utils/public-listing.util';
 import { Ad } from '../../../ads/entities/ad.entity';
+import {
+  AD_VISIBILITY_COLUMNS,
+  canViewAd
+} from '../../../ads/ads/utils/public-ad.util';
 import { PropertyIndexingService } from '../../../search';
 import { AdIndexingService } from '../../../search/services/ad-indexing.service';
 import { UserType } from '../../../users/enums/usertype';
 import { NotificationService } from '../../../notification/services/notification.service';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { User } from '../../../users/entities/user.entity';
+import { toContactUser } from '../../../../common/security/contact-user';
 
 interface ListFilters {
   page?: number;
@@ -48,6 +58,24 @@ export class EnquiryService {
   ) {}
 
   async create(dto: CreateEnquiryDto, userId?: string) {
+    if (dto.entity_type === EntityType.PROPERTY) {
+      const listing = await this.propertyRepository.findOne({
+        where: { id: dto.entity_id },
+        select: [...VISIBILITY_COLUMNS]
+      });
+      if (!listing || !canViewListing(listing, { id: userId })) {
+        throw new NotFoundException('Property not found');
+      }
+    } else if (dto.entity_type === EntityType.AD) {
+      const ad = await this.adsRepository.findOne({
+        where: { id: dto.entity_id },
+        select: [...AD_VISIBILITY_COLUMNS]
+      });
+      if (!ad || !canViewAd(ad, { id: userId })) {
+        throw new NotFoundException('Ad not found');
+      }
+    }
+
     const enquiry = this.enquiryRepository.create({
       ...dto,
       user_id: userId,
@@ -179,7 +207,7 @@ export class EnquiryService {
 
     // Handle pagination - if limit is 0, return all records
     if (limit === 0) {
-      const data = await queryBuilder.getMany();
+      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
       return {
         data,
         total: data.length,
@@ -206,12 +234,8 @@ export class EnquiryService {
     };
   }
 
-  // UPDATED: Backward compatible findOne with optional access check
-  async findOne(
-    id: string,
-    currentUser?: CurrentUserType,
-    checkAccess = false
-  ) {
+  /** Admins, the enquirer and the owner of the listing; nobody else. */
+  async findOne(id: string, currentUser: CurrentUserType) {
     const enquiry = await this.enquiryRepository.findOne({
       where: { id },
       relations: { user: true }
@@ -221,100 +245,79 @@ export class EnquiryService {
       throw new NotFoundException('Enquiry not found');
     }
 
-    // Access check (only when checkAccess=true)
-    if (checkAccess && currentUser) {
-      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
-
-      if (!isAdmin) {
-        // User can see their own enquiries
-        if (enquiry.user_id === currentUser.id) {
-          return enquiry;
-        }
-
-        // Agent can see enquiries on their properties/ads
-        const hasAccess = await this.checkEntityAccess(
-          enquiry.entity_type as EntityType,
-          enquiry.entity_id,
-          currentUser.id
-        );
-
-        if (!hasAccess) {
-          throw new ForbiddenException(
-            'You do not have access to this enquiry'
-          );
-        }
-      }
+    if (enquiry.user_id !== currentUser.id) {
+      await this.assertListingAccess(
+        enquiry.entity_type as EntityType,
+        enquiry.entity_id,
+        currentUser,
+        'You do not have access to this enquiry'
+      );
     }
 
-    return enquiry;
+    return this.withContact(enquiry);
   }
 
-  // UPDATED: Backward compatible updateStatus with optional access check
-  async updateStatus(
-    id: string,
-    status: string,
-    currentUser?: CurrentUserType,
-    checkAccess = false
-  ) {
+  /** Admins and the owner of the listing. */
+  async updateStatus(id: string, status: string, currentUser: CurrentUserType) {
     const enquiry = await this.enquiryRepository.findOne({ where: { id } });
 
     if (!enquiry) {
       throw new NotFoundException('Enquiry not found');
     }
-
-    // Access check (only when checkAccess=true)
-    if (checkAccess && currentUser) {
-      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
-
-      if (!isAdmin) {
-        const hasAccess = await this.checkEntityAccess(
-          enquiry.entity_type as EntityType,
-          enquiry.entity_id,
-          currentUser.id
-        );
-
-        if (!hasAccess) {
-          throw new ForbiddenException(
-            'You do not have permission to update this enquiry'
-          );
-        }
-      }
+    await this.assertListingAccess(
+      enquiry.entity_type as EntityType,
+      enquiry.entity_id,
+      currentUser,
+      'You do not have permission to update this enquiry'
+    );
+    if (typeof status !== 'string' || !status.trim()) {
+      throw new BadRequestException('Status is required');
     }
 
     await this.enquiryRepository.update(id, { status });
-    return this.enquiryRepository.findOne({
+    const updated = await this.enquiryRepository.findOneOrFail({
       where: { id },
       relations: { user: true }
     });
+    return this.withContact(updated);
   }
 
-  // UPDATED: Backward compatible findByEntity with optional access check
   async findByEntity(
     entityType: EntityType,
     entityId: string,
     page: number,
     limit: number,
-    currentUser?: CurrentUserType,
+    currentUser: CurrentUserType,
     checkAccess = false
   ) {
-    // Access check (only when checkAccess=true)
-    if (checkAccess && currentUser) {
-      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
-      if (!isAdmin) {
-        const hasAccess = await this.checkEntityAccess(
-          entityType,
-          entityId,
-          currentUser.id
-        );
-        if (!hasAccess) {
-          throw new ForbiddenException(
-            "You do not have access to this entity's enquiries"
-          );
-        }
-      }
+    // findAll() limits the result to the caller's own listings in any case;
+    // checkAccess only turns an empty list into a 403.
+    if (checkAccess) {
+      await this.assertListingAccess(
+        entityType,
+        entityId,
+        currentUser,
+        "You do not have access to this entity's enquiries"
+      );
     }
 
     return this.findAll({ page, limit, entityType, entityId }, currentUser);
+  }
+
+  private withContact(enquiry: Enquiry) {
+    return { ...enquiry, user: toContactUser(enquiry.user) };
+  }
+
+  private async assertListingAccess(
+    entityType: EntityType,
+    entityId: string,
+    currentUser: CurrentUserType,
+    message: string
+  ): Promise<void> {
+    if (currentUser.roles?.includes(UserType.ADMIN)) return;
+    if (!(await this.checkEntityAccess(entityType, entityId, currentUser.id))) {
+      throw new ForbiddenException(message);
+    }
   }
 
   async findByUser(
@@ -337,7 +340,7 @@ export class EnquiryService {
 
     // Handle limit = 0
     if (limit === 0) {
-      const data = await queryBuilder.getMany();
+      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
       return {
         data,
         total: data.length,
@@ -402,7 +405,7 @@ export class EnquiryService {
     );
 
     return enquiries.map((enquiry) => ({
-      ...enquiry,
+      ...this.withContact(enquiry),
       property:
         enquiry.entity_type === EntityType.PROPERTY
           ? propertyMap.get(enquiry.entity_id) || null
@@ -415,11 +418,8 @@ export class EnquiryService {
   }
 
   // NEW: Get stats with optional role filtering
-  async getStats(currentUser?: CurrentUserType, filterByRole = false) {
-    const isAdmin =
-      !filterByRole ||
-      !currentUser ||
-      currentUser.roles?.includes(UserType.ADMIN);
+  async getStats(currentUser: CurrentUserType) {
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
 
     let whereClause = '1=1';
     let params: any = {};
@@ -515,14 +515,15 @@ export class EnquiryService {
 
     // Handle limit = 0
     if (limit === 0) {
-      const data = await queryBuilder.getMany();
+      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
       return { data, total: data.length, page: 1, limit: 0, totalPages: 1 };
     }
 
     const skip = (page - 1) * limit;
     queryBuilder.skip(skip).take(limit);
 
-    const [data, total] = await queryBuilder.getManyAndCount();
+    const [rows, total] = await queryBuilder.getManyAndCount();
+    const data = rows.map((e) => this.withContact(e));
 
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }

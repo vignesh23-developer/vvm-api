@@ -5,7 +5,8 @@ import {
   Param,
   Patch,
   Post,
-  Query
+  Query,
+  UseGuards
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -19,6 +20,10 @@ import { FeatureCategoryResponseDto } from './dto/feature-category-response.dto'
 import { FeatureOptionResponseDto } from './dto/feature-option-response.dto';
 import { CreateFeatureCategoryWithOptionsDto } from './dto/create-feature-category-with-options.dto';
 import { UpdateFeatureCategoryWithOptionsDto } from './dto/update-feature-category-with-options.dto';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Feature Categories')
 @Controller('master/feature-categories')
@@ -144,6 +149,9 @@ export class FeatureCategoriesController {
     }
   })
   @ApiResponse({ status: 201, type: FeatureCategoryResponseDto })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Post()
   createWithOptions(@Body() dto: CreateFeatureCategoryWithOptionsDto) {
     return this.service.createWithOptions(dto);
@@ -178,6 +186,9 @@ export class FeatureCategoriesController {
   })
   @ApiResponse({ status: 200, type: FeatureCategoryResponseDto })
   @ApiResponse({ status: 404, description: 'Not Found' })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Patch(':id/with-options')
   updateWithOptions(
     @Param('id') id: string,
@@ -189,6 +200,9 @@ export class FeatureCategoriesController {
   @ApiOperation({ summary: 'Update feature category active status' })
   @ApiQuery({ name: 'isActive', required: true, type: Boolean, example: false })
   @ApiResponse({ status: 200, type: FeatureCategoryResponseDto })
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @ApiBearerAuth('JWT-auth')
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Query('isActive') isActive: string) {
     return this.service.updateStatus(id, isActive === 'true');

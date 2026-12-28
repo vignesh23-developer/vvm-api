@@ -3,8 +3,9 @@ import {
   BadRequestException,
   InternalServerErrorException
 } from '@nestjs/common';
+import { randomInt, timingSafeEqual } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, LessThan, MoreThanOrEqual } from 'typeorm';
+import { Repository, LessThan, MoreThan, MoreThanOrEqual } from 'typeorm';
 import { Otp } from '../../entities/otp.entity';
 import { OtpPurpose } from '../../enums/otp-purpose.enum';
 import { OtpType } from '../../enums/otp-type.enum';
@@ -121,12 +122,23 @@ export class OtpService {
         );
       }
 
-      // Increment attempt count
-      await this.incrementAttemptCount(otp.id);
+      // Reserve an attempt before comparing. The limit is part of the UPDATE,
+      // so parallel requests cannot get more than MAX_ATTEMPTS guesses.
+      const reserved = await this.otpRepository
+        .createQueryBuilder()
+        .update()
+        .set({ attemptCount: () => '"attemptCount" + 1' })
+        .where('id = :id', { id: otp.id })
+        .andWhere('"isUsed" = false')
+        .andWhere('"attemptCount" < :max', { max: this.MAX_ATTEMPTS })
+        .execute();
+      if (!reserved.affected) {
+        throw new BadRequestException(
+          'Maximum OTP verification attempts exceeded. Please request a new one.'
+        );
+      }
 
-      //verify OTP code
-      const isValidCode = otp.code === code;
-
+      const isValidCode = this.codesMatch(otp.code, code);
 
       if (!isValidCode) {
         throw new BadRequestException(
@@ -134,8 +146,16 @@ export class OtpService {
         );
       }
 
-      // Mark OTP as used
-      await this.markOtpAsUsed(otp.id);
+      // Mark OTP as used; only one request may succeed with it
+      const consumed = await this.otpRepository.update(
+        { id: otp.id, isUsed: false },
+        { isUsed: true }
+      );
+      if (!consumed.affected) {
+        throw new BadRequestException(
+          'No valid OTP found. Please request a new one.'
+        );
+      }
 
       return {
         isValid: true,
@@ -158,7 +178,7 @@ export class OtpService {
         phoneNumber,
         purpose,
         isUsed: false,
-        expiresAt: LessThan(new Date())
+        expiresAt: MoreThan(new Date())
       }
     });
 
@@ -166,7 +186,7 @@ export class OtpService {
   }
 
   private generateOtpCode(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return randomInt(100000, 1000000).toString();
   }
 
   private async checkRateLimit(
@@ -220,8 +240,10 @@ export class OtpService {
     await this.otpRepository.update(otpId, { isUsed: true });
   }
 
-  private async incrementAttemptCount(otpId: string): Promise<void> {
-    await this.otpRepository.increment({ id: otpId }, 'attemptCount', 1);
+  private codesMatch(expected: string, given: string): boolean {
+    const a = Buffer.from(String(expected));
+    const b = Buffer.from(String(given));
+    return a.length === b.length && timingSafeEqual(a, b);
   }
 
   private normalizeOtpTypes(otpTypes?: OtpType | OtpType[]): OtpType[] {

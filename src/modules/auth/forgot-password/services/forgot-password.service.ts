@@ -5,8 +5,11 @@ import {
   UnauthorizedException
 } from '@nestjs/common';
 import { BusinessException } from '../../../../common';
-import { ProfileService } from '../../../users';
-import { OtpPurpose, OtpService, OtpType } from '../../../shared';
+import { ProfileService } from '../../../users/profile/services/profile.service';
+import { DeviceSessionService } from '../../../shared/services/auth/device-session.service';
+import { OtpPurpose } from '../../../shared/enums/otp-purpose.enum';
+import { OtpService } from '../../../shared/services/otp/otp.service';
+import { OtpType } from '../../../shared/enums/otp-type.enum';
 import {
   ForgotPasswordResponseDto,
   ResetPasswordDto,
@@ -17,7 +20,8 @@ import {
 export class ForgotPasswordService {
   constructor(
     private usersService: ProfileService,
-    private otpService: OtpService
+    private otpService: OtpService,
+    private deviceSessions: DeviceSessionService
   ) {}
 
   async sendResetOtp(
@@ -91,6 +95,8 @@ export class ForgotPasswordService {
       }
 
       await this.usersService.resetPasswordWithOtp(user.id, newPassword);
+      // Whoever was signed in with the old password no longer is
+      await this.deviceSessions.deactivateAllUserSessions(user.id);
 
       return {
         message: 'Password has been reset successfully',

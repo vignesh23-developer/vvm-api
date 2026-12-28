@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { WalletTransactionsService } from './services/wallet-transactions.service';
 import { UserWalletsService } from '../user-wallets/services/user-wallets.service';
 import {
@@ -7,8 +7,15 @@ import {
   CreateWalletCreditDto,
   CreateWalletDebitDto,
 } from './dto/wallet-transactions.dto';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { assertOwnerOrAdmin } from '../../../common/security/access';
 
 @ApiTags('wallet-transactions')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('wallet-transactions')
 export class WalletTransactionsController {
   constructor(
@@ -19,8 +26,9 @@ export class WalletTransactionsController {
   @Get(':id')
   @ApiOperation({ summary: 'Get wallet transaction by ID' })
   @ApiParam({ name: 'id', example: 'wtxn-001' })
-  async getTransaction(@Param('id') id: string) {
+  async getTransaction(@Param('id') id: string, @CurrentUser() user: any) {
     const transaction = await this.service.findOne(id);
+    await this.assertWalletAccess(transaction.user_wallet_id, user);
     return { success: true, data: transaction };
   }
 
@@ -31,13 +39,16 @@ export class WalletTransactionsController {
   @ApiQuery({ name: 'status', required: false, example: 'COMPLETED' })
   async getByWallet(
     @Param('walletId') walletId: string,
+    @CurrentUser() user: any,
     @Query('type') type?: string,
     @Query('status') status?: string,
   ) {
+    await this.assertWalletAccess(walletId, user);
     const transactions = await this.service.findByWalletId(walletId, { type, status });
     return { success: true, data: transactions };
   }
 
+  @Roles('ADMIN')
   @Get('reference/:referenceType/:referenceId')
   @ApiOperation({ summary: 'Get transactions by reference' })
   @ApiParam({ name: 'referenceType', example: 'payment_order' })
@@ -50,6 +61,7 @@ export class WalletTransactionsController {
     return { success: true, data: transactions };
   }
 
+  @Roles('ADMIN')
   @Get('source/:source')
   @ApiOperation({ summary: 'Get transactions by source' })
   @ApiParam({ name: 'source', example: 'REFERRAL_BONUS' })
@@ -58,6 +70,7 @@ export class WalletTransactionsController {
     return { success: true, data: transactions };
   }
 
+  @Roles('ADMIN')
   @Post()
   @ApiOperation({ summary: 'Create wallet transaction' })
   @ApiBody({
@@ -84,6 +97,7 @@ export class WalletTransactionsController {
     return { success: true, data: transaction };
   }
 
+  @Roles('ADMIN')
   @Post('credit')
   @ApiOperation({ summary: 'Create wallet credit transaction' })
   @ApiBody({
@@ -104,24 +118,21 @@ export class WalletTransactionsController {
     },
   })
   async createCredit(@Body() dto: CreateWalletCreditDto) {
-    // Get current wallet to calculate balance_after
+    this.assertPositive(dto.amount);
     const wallet = await this.walletService.findOne(dto.user_wallet_id);
-    const balanceAfter = wallet.balance + dto.amount;
-
+    const updated = await this.walletService.incrementBalance(
+      wallet.user_id,
+      dto.amount,
+    );
     const transaction = await this.service.createCredit({
       ...dto,
-      balance_after: balanceAfter,
-    });
-
-    // Update wallet balance and lifetime stats
-    await this.walletService.update(wallet.user_id, {
-      balance: balanceAfter,
-      lifetime_credited: wallet.lifetime_credited + dto.amount,
+      balance_after: Number(updated.balance),
     });
 
     return { success: true, data: transaction };
   }
 
+  @Roles('ADMIN')
   @Post('debit')
   @ApiOperation({ summary: 'Create wallet debit transaction' })
   @ApiBody({
@@ -142,25 +153,34 @@ export class WalletTransactionsController {
     },
   })
   async createDebit(@Body() dto: CreateWalletDebitDto) {
-    // Get current wallet to calculate balance_after
+    this.assertPositive(dto.amount);
     const wallet = await this.walletService.findOne(dto.user_wallet_id);
-    const balanceAfter = wallet.balance - dto.amount;
+
+    // The balance only changes when the debit is final, not for a HOLD
+    const isFinal = dto.status === 'COMPLETED' || !dto.status;
+    const balanceAfter = isFinal
+      ? Number(
+          (await this.walletService.decrementBalance(wallet.user_id, dto.amount))
+            .balance,
+        )
+      : Number(wallet.balance) - dto.amount;
 
     const transaction = await this.service.createDebit({
       ...dto,
       balance_after: balanceAfter,
     });
 
-    // Update wallet balance and lifetime stats (only if status is COMPLETED, not HOLD)
-    if (dto.status === 'COMPLETED' || !dto.status) {
-      await this.walletService.update(wallet.user_id, {
-        balance: balanceAfter,
-        lifetime_debited: wallet.lifetime_debited + dto.amount,
-      });
-    }
-
     return { success: true, data: transaction };
   }
+
+  private assertPositive(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+  }
+
+  private async assertWalletAccess(walletId: string, user: any): Promise<void> {
+    const wallet = await this.walletService.findOne(walletId);
+    assertOwnerOrAdmin(user, wallet.user_id);
+  }
 }
-
-

@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { User } from '../users';
+import { User } from '../users/entities/user.entity';
 import { AgentCompanyProfile } from '../users/entities/agent-company-profile.entity';
 import { MasterModule } from '../master';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,7 +22,7 @@ import { PropertyMediaController } from './property-media/property-media.control
 import { PropertyMediaService } from './property-media/services/property-media.service';
 import { S3StorageService } from '../shared/storage/s3-storage.service';
 import { UserInteractionsModule } from '../user-interactions/user-interactions.module';
-import { AuthModule } from '../auth';
+import { AuthModule } from '../auth/auth.module';
 import { SearchModule } from '../search';
 import { PropertyCategory } from '../master/entities/property-category.entity';
 import { EntityView } from '../user-interactions/entities/entity-view.entity';

@@ -12,6 +12,7 @@ import { User } from '../users/entities/user.entity';
 import { SubscriptionItemController } from './subscription-item/subscription-item.controller';
 import { SubscriptionPlanController } from './subscription-plan/subscription-plan.controller';
 import { UserSubscriptionController } from './user-subscription/user-subscription.controller';
+import { RazorpayWebhookController } from './user-subscription/razorpay-webhook.controller';
 import { PublicSubscriptionController } from './public-subscription/public-subscription.controller';
 
 import { SubscriptionItemService } from './subscription-item/services/subscription-item.service';
@@ -48,6 +49,7 @@ import { KycModule } from '../kyc/kyc.module';
     SubscriptionPlanController,
     UserSubscriptionController,
     PublicSubscriptionController,
+    RazorpayWebhookController,
   ],
 
   providers: [

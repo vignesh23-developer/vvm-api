@@ -12,7 +12,8 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { PropertyStatsService } from './services/property-stats.service';
-import { Roles, RolesGuard } from '../../auth';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { RolesGuard } from '../../auth/guards/roles.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 
 

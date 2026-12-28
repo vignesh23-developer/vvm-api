@@ -1,31 +1,37 @@
 import {
+  ForbiddenException,
+  HttpException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException
 } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import { hasRole } from '../../../../common/security/access';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { LoginHistory } from '../../entities/login-history.entity';
-import { BusinessException } from '../../../../common';
-import { ProfileService, RolesService, User } from '../../../users';
-import {
-  OtpPurpose,
-  OtpService,
-  OtpType,
-  JwtAuthService,
-  DeviceType,
-  DeviceSessionService
-} from '../../../shared';
+import { ProfileService } from '../../../users/profile/services/profile.service';
+import { RolesService } from '../../../users/roles/services/roles.service';
+import { User } from '../../../users/entities/user.entity';
+import { OtpPurpose } from '../../../shared/enums/otp-purpose.enum';
+import { OtpService } from '../../../shared/services/otp/otp.service';
+import { OtpType } from '../../../shared/enums/otp-type.enum';
+import { DeviceType } from '../../../shared/enums/device-type.enum';
+import { DeviceSessionService } from '../../../shared/services/auth/device-session.service';
 import { LoginRequestDto, LoginResponseDto, VerifyOtpDto } from '../dto';
 import { AgentCompanyProfileService } from '../../../users/company-profile/service/agent-company-profile.service';
 import { UserInfoDto } from '../dto/user-info.dto';
 import { UserType } from '../../../users/enums/usertype';
 import { GoogleOAuthService } from '../../services/google-oauth.service';
 import { DeviceInfoDto } from '../dto/device-info.dto';
+import { JwtAuthService } from '../../services/jwt-auth.service';
 
 @Injectable()
 export class LoginService {
+  private readonly logger = new Logger(LoginService.name);
+
   constructor(
     @InjectRepository(LoginHistory)
     private loginHistoryRepository: Repository<LoginHistory>,
@@ -83,8 +89,9 @@ export class LoginService {
         throw new UnauthorizedException('Invalid credentials');
       }
 
-      const isPasswordValid = user.password
-        ? await bcrypt.compare(password, user.password)
+      const passwordHash = await this.usersService.getPasswordHash(user.id);
+      const isPasswordValid = passwordHash
+        ? await bcrypt.compare(password, passwordHash)
         : false;
 
       if (!isPasswordValid) {
@@ -101,28 +108,13 @@ export class LoginService {
       // Determine device type
       const deviceType = this.mapDeviceType(device?.deviceType);
 
-      // Generate tokens
-      const tokens = await this.jwtAuth.generateTokenPair(
-        user.id,
-        user.roles || [UserType.BUYER.toString()],
-        deviceType
+      const tokens = await this.startSession(
+        user,
+        deviceType,
+        device,
+        ipAddress,
+        userAgent
       );
-
-      // Store device session if device info provided
-      if (device?.deviceId) {
-        await this.deviceSessionService.createOrUpdateSession(
-          user.id,
-          {
-            deviceType: deviceType,
-            deviceId: device.deviceId,
-            platform: device.platform,
-            firebaseToken: device.firebaseToken,
-            userAgent,
-            ipAddress
-          },
-          await this.hashToken(tokens.refreshToken)
-        );
-      }
 
       await this.logLoginAttempt(
         user,
@@ -139,13 +131,7 @@ export class LoginService {
         user: await this.mapUserToUserInfoDto(user)
       };
     } catch (error) {
-      if (
-        error instanceof UnauthorizedException ||
-        error instanceof BusinessException
-      ) {
-        throw error;
-      }
-      throw new InternalServerErrorException(error);
+      throw this.toSafeError(error, 'Login failed');
     }
   }
 
@@ -170,11 +156,26 @@ export class LoginService {
           where: { email }
         });
 
-        if (emailUser) {
-          // LINK existing local user
+        if (emailUser?.googleId) {
+          throw new UnauthorizedException(
+            'This email is linked to a different Google account'
+          );
+        }
+
+        // Anyone can sign up with someone else's address. Linking to such an
+        // account would share it between the two of them.
+        if (emailUser?.isActive && !emailUser.isEmailVerified) {
+          throw new UnauthorizedException(
+            'An account with this email exists, but its email address is not verified. Please log in with your mobile number.'
+          );
+        }
+
+        if (emailUser?.isActive) {
+          // LINK existing local user: the address is verified on both sides
           emailUser.googleId = googleId;
-          emailUser.isEmailVerified = true;
           user = await this.userRepository.save(emailUser);
+        } else {
+          user = emailUser; // refused below when deactivated
         }
       }
 
@@ -182,7 +183,8 @@ export class LoginService {
       if (!user) {
         return {
           isExistingUser: false,
-          googleId,
+          // Signed, so that signup cannot claim someone else's Google account
+          googleId: this.jwtAuth.issueGoogleSignupToken(googleId, email),
           email,
           referralCode
         };
@@ -203,28 +205,13 @@ export class LoginService {
       // 6. Device type
       const deviceType = this.mapDeviceType(device?.deviceType);
 
-      // 7. Generate tokens (same as login)
-      const tokens = await this.jwtAuth.generateTokenPair(
-        user.id,
-        user.roles || [UserType.BUYER.toString()],
-        deviceType
+      const tokens = await this.startSession(
+        user,
+        deviceType,
+        device,
+        ipAddress,
+        userAgent
       );
-
-      // 8. Device session (same as login)
-      if (device?.deviceId) {
-        await this.deviceSessionService.createOrUpdateSession(
-          user.id,
-          {
-            deviceType,
-            deviceId: device.deviceId,
-            platform: device.platform,
-            firebaseToken: device.firebaseToken,
-            userAgent,
-            ipAddress
-          },
-          await this.hashToken(tokens.refreshToken)
-        );
-      }
 
       // 9. Login log
       await this.logLoginAttempt(
@@ -244,13 +231,7 @@ export class LoginService {
         isExistingUser: true
       };
     } catch (error) {
-      if (
-        error instanceof UnauthorizedException ||
-        error instanceof BusinessException
-      ) {
-        throw error;
-      }
-      throw new InternalServerErrorException(error);
+      throw this.toSafeError(error, 'Login failed');
     }
   }
 
@@ -351,28 +332,13 @@ export class LoginService {
       // Determine device type
       const deviceType = this.mapDeviceType(dto.device?.deviceType);
 
-      // Generate tokens
-      const tokens = await this.jwtAuth.generateTokenPair(
-        user.id,
-        user.roles || [UserType.BUYER.toString()],
-        deviceType
+      const tokens = await this.startSession(
+        user,
+        deviceType,
+        dto.device,
+        ipAddress,
+        userAgent
       );
-
-      // ✅ STORE DEVICE SESSION with Firebase Token
-      if (dto.device?.deviceId) {
-        await this.deviceSessionService.createOrUpdateSession(
-          user.id,
-          {
-            deviceType: deviceType,
-            deviceId: dto.device.deviceId,
-            platform: dto.device.platform,
-            firebaseToken: dto.device.firebaseToken,
-            userAgent,
-            ipAddress
-          },
-          await this.hashToken(tokens.refreshToken)
-        );
-      }
 
       await this.logLoginAttempt(
         user,
@@ -389,31 +355,45 @@ export class LoginService {
         user: await this.mapUserToUserInfoDto(user)
       };
     } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new InternalServerErrorException(error);
+      throw this.toSafeError(error, 'Login failed');
     }
   }
 
+  /**
+   * Exchanges a refresh token for a new pair. Each token works once; presenting
+   * one that was already exchanged means it leaked, so the session is closed.
+   */
   async refreshTokens(
-    userId: string,
-    deviceType: DeviceType = DeviceType.WEB
+    presented: { id: string; sid: string; dt?: string; token: string },
+    requestedUserId?: string
   ): Promise<LoginResponseDto> {
-    const user = await this.usersService.findById(userId);
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
-    if (!user.isActive) {
-      throw new UnauthorizedException('Account deactivated');
+    if (requestedUserId && requestedUserId !== presented.id) {
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
-    // ✅ FIX: Capture full response including expiresIn
+    const user = await this.usersService.findById(presented.id);
+    if (!user?.isActive) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
     const tokens = this.jwtAuth.generateTokenPair(
       user.id,
       user.roles || [UserType.BUYER.toString()],
-      deviceType
+      presented.dt,
+      false,
+      presented.sid
     );
+
+    const rotated = await this.deviceSessionService.rotateRefreshToken(
+      user.id,
+      presented.sid,
+      JwtAuthService.hashToken(presented.token),
+      JwtAuthService.hashToken(tokens.refreshToken)
+    );
+    if (!rotated) {
+      await this.deviceSessionService.deactivateSession(user.id, presented.sid);
+      throw new UnauthorizedException('Invalid refresh token');
+    }
 
     return {
       accessToken: tokens.accessToken,
@@ -423,36 +403,30 @@ export class LoginService {
     };
   }
 
+  /** `tokenUserId` comes from the signed public token, not from the client. */
   async upgradeJwtAuthByUserId(
+    tokenUserId: string | undefined,
     userId: string,
     rolesAllowed: string[] = ['USER'],
     deviceType: DeviceType = DeviceType.WEB
   ): Promise<LoginResponseDto> {
-    const user = await this.usersService.findById(userId);
-    if (!user) {
-      throw new UnauthorizedException('User not found');
+    if (!tokenUserId || tokenUserId !== userId) {
+      throw new ForbiddenException('Token was not issued for this user');
     }
-    if (!user.isActive) {
+
+    const user = await this.usersService.findById(userId);
+    if (!user?.isActive) {
       throw new UnauthorizedException('Account deactivated');
     }
 
     const userRoles = user.roles || [UserType.BUYER.toString()];
-    const hasRequiredRole =
-      rolesAllowed.length === 0 ||
-      userRoles.some((r) => rolesAllowed.includes(r));
-
-    if (!hasRequiredRole) {
+    if (!hasRole({ roles: userRoles }, ...rolesAllowed)) {
       throw new UnauthorizedException(
         'Insufficient role to upgrade authentication'
       );
     }
 
-    // ✅ FIX: Capture full response including expiresIn
-    const tokens = this.jwtAuth.generateTokenPair(
-      user.id,
-      userRoles,
-      deviceType
-    );
+    const tokens = await this.startSession(user, deviceType);
 
     return {
       accessToken: tokens.accessToken,
@@ -464,16 +438,61 @@ export class LoginService {
 
   async signOut(
     userId: string,
-    deviceId?: string
+    deviceId?: string,
+    currentSessionId?: string
   ): Promise<{ message: string }> {
     if (deviceId) {
-      // Deactivate specific device session
       await this.deviceSessionService.deactivateSession(userId, deviceId);
+      // The token being used to sign out must stop working in every case.
+      if (currentSessionId && currentSessionId !== deviceId) {
+        await this.deviceSessionService.deactivateSession(
+          userId,
+          currentSessionId
+        );
+      }
     } else {
       // Deactivate all sessions
       await this.deviceSessionService.deactivateAllUserSessions(userId);
     }
     return { message: 'Signed out successfully' };
+  }
+
+  // Every login gets a session, so that every token can be revoked.
+  private async startSession(
+    user: User,
+    deviceType: DeviceType,
+    device?: DeviceInfoDto,
+    ipAddress?: string,
+    userAgent?: string
+  ) {
+    const deviceId = device?.deviceId || `${deviceType}:${randomUUID()}`;
+    const tokens = this.jwtAuth.generateTokenPair(
+      user.id,
+      user.roles || [UserType.BUYER.toString()],
+      deviceType,
+      false,
+      deviceId
+    );
+    await this.deviceSessionService.createOrUpdateSession(
+      user.id,
+      {
+        deviceType,
+        deviceId,
+        platform: device?.platform,
+        firebaseToken: device?.firebaseToken,
+        userAgent,
+        ipAddress
+      },
+      JwtAuthService.hashToken(tokens.refreshToken)
+    );
+    return tokens;
+  }
+
+  // Details go to the log; the client only learns that the request failed.
+  private toSafeError(error: unknown, message: string): HttpException {
+    if (error instanceof HttpException) return error;
+    this.logger.error(message, error instanceof Error ? error.stack : undefined);
+    return new InternalServerErrorException(message);
   }
 
   // ✅ UPDATED: Consistent user mapping with all fields
@@ -533,11 +552,6 @@ export class LoginService {
     }
   }
 
-  // Helper to hash refresh token for storage
-  private async hashToken(token: string): Promise<string> {
-    return bcrypt.hash(token, 10);
-  }
-
   private async logLoginAttempt(
     user: User | null,
     success: boolean,
@@ -553,7 +567,7 @@ export class LoginService {
       });
       await this.loginHistoryRepository.save(loginHistory);
     } catch (error) {
-      console.error('Failed to log login attempt:', error);
+      this.logger.error('Failed to log login attempt', error?.stack);
     }
   }
 
@@ -581,12 +595,7 @@ export class LoginService {
         isExistingUser: user !== null
       };
     } catch (error) {
-      if (error instanceof UnauthorizedException) {
-        throw error;
-      }
-      throw new InternalServerErrorException(
-        error.message || 'Failed to send OTP'
-      );
+      throw this.toSafeError(error, 'Failed to send OTP');
     }
   }
 }

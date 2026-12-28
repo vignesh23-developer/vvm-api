@@ -1,32 +1,24 @@
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
-import helmet from 'helmet';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { swaggerEnabled } from './common/security/http-security';
+import { configureApp } from './configure-app';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  // Security headers
-  app.use(helmet());
-
-  // CORS (allow env list or default for dev)
-  app.enableCors({
-    origin: true,
-    credentials: true
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true // Razorpay signs the exact bytes of a webhook
   });
+  configureApp(app);
 
-  // Enable validation pipe globally with recommended options
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: false,
-      transformOptions: { enableImplicitConversion: true }
-    })
-  );
+  if (swaggerEnabled()) {
+    setupSwagger(app);
+  }
 
-  // Swagger configuration
+  await app.listen(process.env.PORT ?? 3000);
+}
+
+function setupSwagger(app: NestExpressApplication) {
   const config = new DocumentBuilder()
     .setTitle('Vaazhga Valamudan API')
     .setDescription('Vaazhga Valamudan Management System API Documentation')
@@ -60,11 +52,9 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, document);
 
-  app.getHttpAdapter().get('/swagger-json', (req, res) => {
+  app.getHttpAdapter().get('/swagger-json', (_req: any, res: any) => {
     res.json(document);
   });
-
-  await app.listen(process.env.PORT ?? 3000);
 }
 
 bootstrap();

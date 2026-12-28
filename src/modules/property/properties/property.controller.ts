@@ -32,6 +32,7 @@ import { Public } from 'src/modules/auth/decorators/public.decorator';
 import { CurrentUser } from 'src/modules/auth/decorators/current-user.decorator';
 import { UpdatePropertyStatusDto } from './dto/update-property-status.dto';
 import { PropertyResponseDto } from './dto/property-response.dto';
+import { boundedInt } from '../../../common/security/bounded-int';
 
 @ApiTags('Properties')
 @ApiBearerAuth('JWT-auth')
@@ -406,13 +407,14 @@ export class PropertyController {
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
   async myList(
+    @CurrentUser() user: any,
     @Query('agentId') agentId?: string,
     @Query('page') page = '1',
     @Query('limit') limit = '10'
   ) {
     const p = Math.max(1, parseInt(String(page), 10) || 1);
     const l = Math.max(1, parseInt(String(limit), 10) || 10);
-    return this.service.myProperties(agentId, p, l);
+    return this.service.myProperties(user, agentId, p, l);
   }
 
   @Get(':id')
@@ -430,7 +432,7 @@ export class PropertyController {
     description: 'Property UUID'
   })
   async findOne(@Param('id') id: string, @CurrentUser() user: any) {
-    return this.service.findOne(id, user?.id, user?.roles, true);
+    return this.service.findVisible(id, user, true);
   }
 
   @Patch(':id')
@@ -476,8 +478,9 @@ export class PropertyController {
       }
     }
   })
-  async update(@Param('id') id: string, @Body() dto: UpdatePropertyDto) {
-    return this.service.update(id, dto);
+  async update(@Param('id') id: string, @Body() dto: UpdatePropertyDto, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
+    return this.service.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -486,7 +489,8 @@ export class PropertyController {
   @ApiResponse({ status: 404, description: 'Property not found' })
   @ApiResponse({ status: 403, description: 'Forbidden - not property owner' })
   @ApiParam({ name: 'id', example: '123e4567-e89b-12d3-a456-426614174000' })
-  async remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
     return this.service.delete(id);
   }
 
@@ -495,7 +499,8 @@ export class PropertyController {
   @ApiResponse({ status: 200, description: 'Property published successfully' })
   @ApiResponse({ status: 404, description: 'Property not found' })
   @ApiParam({ name: 'id', example: '123e4567-e89b-12d3-a456-426614174000' })
-  async publish(@Param('id') id: string) {
+  async publish(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
     return this.service.publish(id);
   }
 
@@ -507,7 +512,8 @@ export class PropertyController {
   })
   @ApiResponse({ status: 404, description: 'Property not found' })
   @ApiParam({ name: 'id', example: '123e4567-e89b-12d3-a456-426614174000' })
-  async unpublish(@Param('id') id: string) {
+  async unpublish(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
     return this.service.unpublish(id);
   }
 
@@ -561,6 +567,7 @@ export class PropertyController {
     @Body() features: PropertyFeatureValueDto[],
     @CurrentUser() user: any
   ) {
+    await this.service.assertCanManage(id, user);
     await this.service.replaceFeatures(id, features || []);
     return this.service.findOne(id, user.id, user.roles, false);
   }
@@ -600,11 +607,13 @@ export class PropertyController {
   })
   async boostProperty(
     @Param('id') id: string,
+    @CurrentUser() user: any,
     @Query('duration') duration?: string,
     @Query('priority') priority?: string
   ) {
-    const boostDuration = duration ? parseInt(duration, 10) : 30;
-    const boostPriority = priority ? parseInt(priority, 10) : 1;
+    const boostDuration = boundedInt(duration, 30, 1, 365);
+    const boostPriority = boundedInt(priority, 1, 1, 5);
+    await this.service.assertCanManage(id, user);
     return this.service.boostProperty(id, boostDuration, boostPriority);
   }
 
@@ -637,9 +646,11 @@ export class PropertyController {
   })
   async makeTopListing(
     @Param('id') id: string,
+    @CurrentUser() user: any,
     @Query('duration') duration?: string
   ) {
-    const topListingDuration = duration ? parseInt(duration, 10) : 7;
+    const topListingDuration = boundedInt(duration, 7, 1, 365);
+    await this.service.assertCanManage(id, user);
     return this.service.makeTopListing(id, topListingDuration);
   }
 
@@ -651,7 +662,8 @@ export class PropertyController {
   })
   @ApiResponse({ status: 404, description: 'Property not found' })
   @ApiParam({ name: 'id', example: '123e4567-e89b-12d3-a456-426614174000' })
-  async removeBoost(@Param('id') id: string) {
+  async removeBoost(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
     return this.service.removeBoost(id);
   }
 
@@ -663,7 +675,8 @@ export class PropertyController {
   })
   @ApiResponse({ status: 404, description: 'Property not found' })
   @ApiParam({ name: 'id', example: '123e4567-e89b-12d3-a456-426614174000' })
-  async removeTopListing(@Param('id') id: string) {
+  async removeTopListing(@Param('id') id: string, @CurrentUser() user: any) {
+    await this.service.assertCanManage(id, user);
     return this.service.removeTopListing(id);
   }
 
@@ -787,12 +800,7 @@ export class PropertyController {
     @Body() dto: UpdatePropertyStatusDto,
     @CurrentUser() user: any
   ) {
-    // Optional: Add ownership check
-    const property = await this.service.findOne(id, user.id, user.roles, false);
-
-    if (property.owner_id !== user.id && !user.roles?.includes('ADMIN')) {
-      throw new ForbiddenException('You can only update your own properties');
-    }
+    await this.service.assertCanManage(id, user);
 
     return this.service.updateStatus(id, dto.status, dto.note);
   }

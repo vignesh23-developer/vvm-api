@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Matches, Length, IsOptional } from 'class-validator';
+import { IsString, Matches, Length, IsOptional, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { DeviceInfoDto } from './device-info.dto';
 import { NewUserInfoDto } from './register-user-info.dto';
 
@@ -22,6 +23,8 @@ export class VerifyOtpDto {
   otp: string;
 
   @IsOptional()
+  @ValidateNested()
+  @Type(() => DeviceInfoDto)
   @ApiProperty({
     type: DeviceInfoDto,
     required: false,
@@ -30,6 +33,8 @@ export class VerifyOtpDto {
   device?: DeviceInfoDto;
 
   @IsOptional()
+  @ValidateNested()
+  @Type(() => NewUserInfoDto)
   @ApiProperty({
     type: NewUserInfoDto,
     required: false,

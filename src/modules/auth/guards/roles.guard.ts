@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from '../decorators/roles.decorator';
+import { hasRole } from '../../../common/security/access';
 
 // Guard to enforce roles declared via @Roles()
 // Works together with an access-token guard (e.g., AccessJwtGuard) that populates request.user
@@ -30,10 +31,8 @@ export class RolesGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    const userRoles = Array.isArray(user.roles) ? user.roles : [];
-
     // ANY-of semantics: allow if user has at least one required role
-    const hasRequired = requiredRoles.some((r) => userRoles.includes(r));
+    const hasRequired = hasRole(user, ...requiredRoles);
     if (!hasRequired) {
       throw new ForbiddenException('Insufficient role');
     }
