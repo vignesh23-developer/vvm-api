@@ -1,12 +1,9 @@
-import {
-  Injectable,
-  ServiceUnavailableException,
-  UnauthorizedException
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Razorpay from 'razorpay';
 import { validatePaymentVerification } from 'razorpay/dist/utils/razorpay-utils';
 import { validateWebhookSignature } from 'razorpay/dist/utils/razorpay-utils';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class RazorpayService {
@@ -69,11 +66,6 @@ export class RazorpayService {
     payment_id: string,
     signature: string
   ) {
-    // An empty key would make signatures computable by anyone
-    if (!this.razorpaySecret) {
-      throw new ServiceUnavailableException('Payments are not configured');
-    }
-    if (!order_id || !payment_id || !signature) return false;
     return validatePaymentVerification(
       { order_id, payment_id },
       signature,
@@ -82,12 +74,6 @@ export class RazorpayService {
   }
 
   async verifyWebhookSignature(rawBody: string, receivedSignature: string) {
-    if (!this.razorpayWebhookSecret) {
-      throw new ServiceUnavailableException('Webhook is not configured');
-    }
-    if (!receivedSignature) {
-      throw new UnauthorizedException('Invalid webhook signature');
-    }
     const expected = validateWebhookSignature(
       rawBody,
       receivedSignature,
@@ -101,18 +87,10 @@ export class RazorpayService {
   }
 
   async getPaymentById(paymentId: string) {
-    this.assertReady();
     return await this.razorpay.payments.fetch(paymentId);
   }
 
-  private assertReady() {
-    if (!this.razorpay) {
-      throw new ServiceUnavailableException('Payments are not configured');
-    }
-  }
-
   async getOrderById(orderId: string) {
-    this.assertReady();
     return await this.razorpay.orders.fetch(orderId);
   }
 

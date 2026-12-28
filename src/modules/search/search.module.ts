@@ -17,8 +17,9 @@ import { AgentCompanyProfile } from '../users/entities/agent-company-profile.ent
 import { SavedSearchService } from './saved-search/services/saved-search.service';
 import { SavedSearchController } from './saved-search/saved-search.controller';
 import { SavedSearch } from './entities/saved-search.entity';
-import { AuthModule } from '../auth/auth.module';
+import { AuthModule } from '../auth';
 import { ElasticsearchIndexInitService } from './services/elasticsearch-index-init.service';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { PropertyCategory } from '../master/entities/property-category.entity';
 
 @Global()
@@ -26,6 +27,18 @@ import { PropertyCategory } from '../master/entities/property-category.entity';
   imports: [
     TypeOrmModule.forFeature([Property, FeatureOption, Ad, AgentCompanyProfile, SavedSearch, PropertyCategory]),
     MasterModule,
+    ThrottlerModule.forRoot([
+      {
+        name: 'short',
+        ttl: 1000,
+        limit: 6,
+      },
+      {
+        name: 'medium',
+        ttl: 10000,
+        limit: 40,
+      }
+    ]),
     AuthModule
   ],
   controllers: [SearchController, SearchAdminController, SavedSearchController],

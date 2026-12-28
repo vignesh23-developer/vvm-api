@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsArray, IsEnum, IsOptional, IsString } from 'class-validator';
-import { DeviceType } from '../../../shared/enums/device-type.enum';
+import { DeviceType } from '../../../shared';
 
 export class UpgradeJwtDto {
   @ApiProperty({ description: 'User ID (UUID)' })

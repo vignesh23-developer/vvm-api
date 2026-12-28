@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { UsersModule } from '../users/users.module';
+import { UsersModule } from '../users';
 import { MasterModule } from '../master';
 import { UserInteractionsModule } from '../user-interactions/user-interactions.module';
 
@@ -22,7 +22,7 @@ import { AdImageService } from './ad-images/services/ad-image.service';
 import { AdApprovalService } from './ad-approval/services/ad-approval.service';
 import { AdReportService } from './ad-reports/services/ad-report.service';
 import { S3StorageService } from '../shared/storage/s3-storage.service';
-import { AuthModule } from '../auth/auth.module';
+import { AuthModule } from '../auth';
 import { Enquiry } from '../user-interactions/entities/enquiry.entity';
 import { Favorite } from '../user-interactions/entities/favorite.entity';
 import { EntityView } from '../user-interactions/entities/entity-view.entity';

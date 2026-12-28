@@ -8,7 +8,7 @@ export class UserInfoDto {
   @ApiPropertyOptional({ example: 'user@example.com' })
   email?: string;
 
-  @ApiProperty({ example: '+919876543210' })
+  @ApiProperty({ example: '+919884562624' })
   phoneNumber: string;
 
   @ApiProperty({ example: 'John' })

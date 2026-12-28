@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException
-} from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Property } from '../../entities/properties.entity';
@@ -31,18 +26,6 @@ import { PropertyCategory } from '../../../master/entities/property-category.ent
 import { isLayoutCategoryName } from '../utils/property-category.util';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { isInstagramUrl } from '../../property-media/utils/external-video-url';
-import {
-  canViewListing,
-  lockContactDetails,
-  publicListingWhere,
-  VISIBILITY_COLUMNS
-} from '../utils/public-listing.util';
-import {
-  assertOwnerOrAdmin,
-  getUserId,
-  isAdmin,
-  RequestUser
-} from '../../../../common/security/access';
 
 
 @Injectable()
@@ -74,32 +57,6 @@ export class PropertyService {
     private readonly notificationService: NotificationService
   ) { }
 
-
-  /** Throws unless the caller owns the property or is an admin. */
-  async assertCanManage(id: string, user: RequestUser): Promise<void> {
-    const property = await this.propertyRepo.findOne({
-      where: { id },
-      select: ['id', 'owner_id']
-    });
-    if (!property) throw new NotFoundException('Property not found');
-    assertOwnerOrAdmin(
-      user,
-      property.owner_id,
-      'You can only manage your own properties'
-    );
-  }
-
-  /** Locks contact details on every listing that is not the viewer's own. */
-  private forViewer<T extends { owner_id: string }>(
-    listing: T,
-    userId?: string,
-    userRoles?: string[]
-  ): T {
-    return isAdmin({ roles: userRoles }) ||
-      (!!userId && listing.owner_id === userId)
-      ? listing
-      : lockContactDetails(listing);
-  }
 
   async getSubDistrictsByDistrict(district: string) {
     if (!district?.trim()) {
@@ -203,11 +160,7 @@ export class PropertyService {
     }
 
     const queryOptions = {
-      // Without a user this is the public list
-      where:
-        userId || isAdmin({ roles: userRoles })
-          ? whereConditions
-          : publicListingWhere(whereConditions),
+      where: whereConditions,
       order: { created_at: 'DESC' as const },
       ...(limit > 0 && { skip: skipCount, take: limit }),
       relations: {
@@ -219,7 +172,7 @@ export class PropertyService {
     const [data, total] = await this.propertyRepo.findAndCount(queryOptions);
 
     let dataWithExtras = data.map((property) => ({
-      ...this.forViewer(property, userId, userRoles),
+      ...property,
       property_category_name: property.property_category?.name || null
     }));
 
@@ -277,10 +230,7 @@ export class PropertyService {
     whereConditions.id = In(favoritePropertyIds);
 
     const queryOptions = {
-      where: [
-        ...publicListingWhere(whereConditions),
-        { ...whereConditions, owner_id: userId }
-      ],
+      where: whereConditions,
       order: { created_at: 'DESC' as const },
       ...(limit > 0 && { skip: skipCount, take: limit }),
       relations: {
@@ -292,7 +242,7 @@ export class PropertyService {
     const [data, total] = await this.propertyRepo.findAndCount(queryOptions);
 
     const dataWithExtras = data.map((property) => ({
-      ...this.forViewer(property, userId),
+      ...property,
       property_category_name: property.property_category?.name || null,
       is_user_favorite: true
     }));
@@ -429,23 +379,6 @@ export class PropertyService {
     return dto;
   }
 
-  /** A single listing for the API: 404 unless the viewer may see it. */
-  async findVisible(
-    id: string,
-    viewer?: RequestUser | null,
-    recordView = false
-  ): Promise<PropertyResponseDto> {
-    const listing = await this.propertyRepo.findOne({
-      where: { id },
-      select: [...VISIBILITY_COLUMNS]
-    });
-    if (!listing || !canViewListing(listing, viewer)) {
-      throw new NotFoundException('Property not found');
-    }
-    return this.findOne(id, viewer?.id, viewer?.roles, recordView);
-  }
-
-  // Does not check who is asking; use findVisible() for that
   async findOne(
     id: string,
     userId?: string,
@@ -507,12 +440,6 @@ export class PropertyService {
 
     (responseDto as any).has_instagram_reel = instagramMedia.length > 0;
 
-    if (!isPrivilegedUser) {
-      // Review notes and who reported the listing are not for other users
-      delete (responseDto as any).approvals;
-      delete (responseDto as any).reports;
-    }
-
     if (!canViewContactAndInstagram) {
       const contactName = responseDto.contact_name?.trim();
       const contactPhone = responseDto.contact_phone?.trim();
@@ -520,10 +447,6 @@ export class PropertyService {
       responseDto.contact_name = contactName
         ? `${contactName.slice(0, 2).toLowerCase()}xxxxxxxx`
         : responseDto.contact_name;
-
-      responseDto.contact_email = lockContactDetails({
-        contact_email: responseDto.contact_email
-      }).contact_email;
 
       responseDto.contact_phone = contactPhone
         ? `${contactPhone.slice(0, 2)}xxxxxxxx`
@@ -682,16 +605,8 @@ export class PropertyService {
     }));
   }
 
-  async myProperties(
-    user: RequestUser,
-    agentId?: string,
-    page = 1,
-    limit = 0
-  ) {
-    const condition: any = { is_active: true };
-    if (!isAdmin(user)) {
-      condition.owner_id = getUserId(user);
-    }
+  async myProperties(agentId?: string, page = 1, limit = 0) {
+    let condition: any = { is_active: true };
     if (agentId) {
       condition.agent_id = agentId;
     }
@@ -751,12 +666,6 @@ export class PropertyService {
     (entity as any).project_status = (dto as any).project_status ?? 'CURRENT';
     (entity as any).offer = dto.offer?.trim() || null;
 
-    // Submissions wait for an admin, whatever the request says
-    (entity as any).approval_status = 'UNDER_REVIEW';
-    (entity as any).is_published = false;
-    (entity as any).published_at = null;
-    (entity as any).is_verified = false;
-
     // Super Admin posts are auto-approved and published immediately
     if (options?.createdByAdmin) {
       const now = new Date();
@@ -765,6 +674,9 @@ export class PropertyService {
       (entity as any).is_published = true;
       (entity as any).published_at = now;
       (entity as any).is_verified = true;
+    } else if (dto.is_published) {
+      (entity as any).is_published = true;
+      (entity as any).published_at = new Date();
     }
 
     if (dto.is_boosted && dto.boost_duration_days) {
@@ -826,21 +738,8 @@ export class PropertyService {
     return this.findOne(saved.id);
   }
 
-  async update(id: string, dto: UpdatePropertyDto, user?: RequestUser) {
-    // The stored row, not findOne(): that one masks the contact details, and
-    // saving them back would destroy the real values.
-    const existing = await this.propertyRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException('Property not found');
-    if (dto.agent_id && dto.agent_id !== existing.agent_id) {
-      const ownsProfile = await this.agentCompanyProfileRepo.exists({
-        where: { id: dto.agent_id, userId: existing.owner_id }
-      });
-      if (!ownsProfile) {
-        throw new BadRequestException(
-          'Company profile does not belong to the property owner'
-        );
-      }
-    }
+  async update(id: string, dto: UpdatePropertyDto) {
+    const existing = await this.findOne(id);
     const categoryId = dto.property_category_id ?? existing.property_category_id;
     await this.applyCategoryFieldRules(dto, categoryId);
     await this.propertyRepo.update(id, {
@@ -888,7 +787,12 @@ export class PropertyService {
       is_published: false,
       is_verified: false,
       approval_status: 'UNDER_REVIEW',
-      published_at: null
+      published_at:
+        dto.is_published !== undefined
+          ? dto.is_published
+            ? new Date()
+            : null
+          : existing.published_at
     } as any);
 
     if (dto.is_boosted !== undefined) {
@@ -935,7 +839,7 @@ export class PropertyService {
 
     await this.propertyIndexingService.indexProperty(id);
 
-    return this.findOne(id, user?.id, user?.roles);
+    return this.findOne(id);
   }
 
   async delete(id: string) {
@@ -946,17 +850,10 @@ export class PropertyService {
   }
 
   async publish(id: string) {
-    // The condition is part of the UPDATE, so an edit that sends the listing
-    // back to review at the same moment cannot be overtaken.
-    const { affected } = await this.propertyRepo.update(
-      { id, approval_status: 'APPROVED' },
-      { is_published: true, published_at: new Date() }
-    );
-    if (!affected) {
-      throw new ForbiddenException(
-        'This property must be approved by an admin before it can be published'
-      );
-    }
+    await this.propertyRepo.update(id, {
+      is_published: true,
+      published_at: new Date()
+    } as any);
 
     await this.propertyIndexingService.updateProperty(id);
     return this.findOne(id);
@@ -967,7 +864,6 @@ export class PropertyService {
       is_published: false,
       published_at: null
     } as any);
-    await this.propertyIndexingService.updateProperty(id);
     return this.findOne(id);
   }
 
@@ -1057,8 +953,7 @@ export class PropertyService {
   async getBoostedProperties(page = 1, limit = 10) {
     const [data, total] = await this.propertyRepo.findAndCount({
       where: {
-        is_active: true, is_boosted: true, is_published: true, admin_visibility: true,
-        approval_status: 'APPROVED'
+        is_active: true, is_boosted: true, is_published: true, admin_visibility: true
       },
       order: {
         boost_priority: 'DESC',
@@ -1074,7 +969,7 @@ export class PropertyService {
     });
 
     const dataWithExtras = data.map((property) => ({
-      ...lockContactDetails(property),
+      ...property,
       property_category_name: property.property_category?.name || null
     }));
 
@@ -1084,8 +979,7 @@ export class PropertyService {
   async getTopListings(page = 1, limit = 10) {
     const [data, total] = await this.propertyRepo.findAndCount({
       where: {
-        is_active: true, is_top_listing: true, is_published: true, admin_visibility: true,
-        approval_status: 'APPROVED'
+        is_active: true, is_top_listing: true, is_published: true, admin_visibility: true
       },
       order: {
         top_listing_expires_at: 'DESC',
@@ -1099,7 +993,7 @@ export class PropertyService {
     });
 
     const dataWithExtras = data.map((property) => ({
-      ...lockContactDetails(property),
+      ...property,
       property_category_name: property.property_category?.name || null
     }));
 
@@ -1113,10 +1007,7 @@ export class PropertyService {
 
   async findAllEnhanced(page = 1, limit = 10) {
     const [data, total] = await this.propertyRepo.findAndCount({
-      where: {
-        is_active: true, is_published: true, admin_visibility: true,
-        approval_status: 'APPROVED'
-      },
+      where: { is_active: true, is_published: true, admin_visibility: true },
       order: {
         is_top_listing: 'DESC',
         is_boosted: 'DESC',
@@ -1134,7 +1025,7 @@ export class PropertyService {
     });
 
     const dataWithExtras = data.map((property) => ({
-      ...lockContactDetails(property),
+      ...property,
       property_category_name: property.property_category?.name || null
     }));
 

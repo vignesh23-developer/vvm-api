@@ -10,7 +10,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 
-import { User } from '../../users/entities/user.entity';
+import { User } from '../../users';
 import { PropertyCategory } from '../../master/entities/property-category.entity';
 import { PropertyFeatureValue } from './property-feature-value.entity';
 import { PropertyMedia } from './property-media.entity';

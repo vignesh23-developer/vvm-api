@@ -4,7 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   Logger,
-  ForbiddenException,
+  UnauthorizedException,
   Inject,
   forwardRef
 } from '@nestjs/common';
@@ -24,10 +24,7 @@ import {
   MyKycStatusResponseDto,
   PaginatedKycResponseDto
 } from '../dto';
-import { User } from '../../../users/entities/user.entity';
-import { AgentCompanyProfile } from '../../../users/entities/agent-company-profile.entity';
-import { assertAllowedRedirect } from '../../../../common/security/redirect-url';
-import { RazorpayBillingService } from 'src/modules/subscription/user-subscription/services/razorpay-billing.service';
+import { User } from '../../../users';
 import { S3StorageService } from '../../../shared/storage/s3-storage.service';
 import { RazorpayService } from '../../../shared/services/payment/razorpay.service';
 import { VerifyPaymentDto } from 'src/modules/subscription/user-subscription/dto/user-subscription.dto';
@@ -118,9 +115,7 @@ export class KycService {
     private readonly walletTransactionsService: WalletTransactionsService,
     @Inject(forwardRef(() => UserSubscriptionService))
     private readonly userSubscriptionService: UserSubscriptionService,
-    private readonly notificationService: NotificationService,
-    @Inject(forwardRef(() => RazorpayBillingService))
-    private readonly razorpayBilling: RazorpayBillingService
+    private readonly notificationService: NotificationService
   ) {
     this.apiKey = this.config.getOrThrow<string>('SUREPASS_API_KEY');
     this.baseUrl = this.config.get<string>(
@@ -138,7 +133,6 @@ export class KycService {
     redirectUrl: string,
     system?: { ipAddress?: string; userAgent?: string }
   ) {
-    assertAllowedRedirect(redirectUrl);
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
@@ -203,45 +197,41 @@ export class KycService {
    * Create Transactions Record for KYC and initiates the kyc verification
    */
 
-  async verifyKycOrder(userId: string, dto: VerifyPaymentDto) {
+  async verifyKycOrder(dto: VerifyPaymentDto) {
+    const isValid = await this.razorpayService.verifySignature(
+      dto.razorpay_order_id,
+      dto.razorpay_payment_id,
+      dto.razorpay_signature
+    );
+    if (!isValid) throw new UnauthorizedException('Invalid payment signature');
+
+    const order = await this.razorpayService.getOrderById(
+      dto.razorpay_order_id
+    );
+    // Step 2: Find payment order by gateway order ID
     const paymentOrder = await this.paymentOrderService.findByGatewayOrderId(
       dto.razorpay_order_id
     );
+
     if (!paymentOrder) {
       throw new NotFoundException('Payment order not found');
     }
-    if (paymentOrder.user_id !== userId) {
-      throw new ForbiddenException('Payment order belongs to another user');
-    }
-    if (paymentOrder.purpose !== 'KYC') {
-      throw new BadRequestException('Payment order is for something else');
-    }
 
-    const { order, payment } = await this.razorpayBilling.verifyPayment(dto);
-
-    // The payment is recorded once; repeating the call only resumes the KYC
-    if (await this.paymentOrderService.claimForFulfilment(paymentOrder.id)) {
-      await this.paymentOrderService.updateStatus(
-        paymentOrder.id,
-        'COMPLETED',
-        new Date()
-      );
-      await this.transactionsService.create({
-        payment_order_id: paymentOrder.id,
-        gateway_payment_id: payment.id,
-        gateway_signature: dto.razorpay_signature,
-        amount: Number(order.amount),
-        currency: 'INR',
-        status: 'CAPTURED',
-        method: payment.method,
-        attempt_number: 1,
-        gateway_response: order,
-        verified_at: new Date()
-      });
-    }
+    await this.transactionsService.create({
+      payment_order_id: paymentOrder.id,
+      gateway_payment_id: dto.razorpay_payment_id,
+      gateway_signature: dto.razorpay_signature,
+      amount: Number(order.amount),
+      currency: 'INR',
+      status: 'CAPTURED',
+      method: order.method,
+      attempt_number: 1,
+      gateway_response: order,
+      verified_at: new Date()
+    });
 
     const userKYC = this.initiateKyc(
-      userId,
+      order.notes?.user_id as string,
       {
         verificationType: VerificationType.AADHAAR,
         entityType: KycEntityType.USER,
@@ -262,7 +252,6 @@ export class KycService {
     directCall: boolean = false
   ): Promise<InitiateKycResponseDto> {
     void directCall;
-    assertAllowedRedirect(dto.redirectUrl);
     // KYC is free: subscription / paid-KYC gate disabled (was directCall-only).
     // if (directCall) {
     //   const hasActiveSubscription = !!(
@@ -286,17 +275,6 @@ export class KycService {
     const verificationType = dto.verificationType || VerificationType.AADHAAR;
     const entityType = dto.entityType || KycEntityType.USER;
     const entityId = entityType === KycEntityType.USER ? userId : dto.companyId;
-
-    if (entityType !== KycEntityType.USER) {
-      const ownsCompany =
-        !!entityId &&
-        (await this.kycRepo.manager.getRepository(AgentCompanyProfile).exists({
-          where: { id: entityId, userId }
-        }));
-      if (!ownsCompany) {
-        throw new ForbiddenException('You do not own this company profile');
-      }
-    }
 
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) {
@@ -644,7 +622,7 @@ export class KycService {
     };
   }
 
-  async getVerificationByIdAdmin(id: string) {
+  async getVerificationByIdAdmin(id: string): Promise<KycVerification> {
     const kyc = await this.kycRepo.findOne({
       where: { id },
       relations: ['user']
@@ -654,14 +632,7 @@ export class KycService {
       throw new NotFoundException('Verification not found');
     }
 
-    // The raw provider payloads hold the full Aadhaar record and tokens
-    const {
-      surepassToken,
-      rawInitResponse,
-      rawDownloadResponse,
-      ...details
-    } = kyc;
-    return details;
+    return kyc;
   }
 
   async expireOldVerifications(): Promise<number> {
@@ -698,12 +669,6 @@ export class KycService {
     });
   }
 
-  // Provider responses can contain Aadhaar details: log the code only
-  private describeProviderError(error: AxiosError<any>): string {
-    const status = error.response?.status ?? error.code ?? 'no response';
-    return `status=${status} code=${error.response?.data?.message_code ?? '-'}`;
-  }
-
   private async callSurepassInitialize(
     redirectUrl: string
   ): Promise<SurepassInitResponse> {
@@ -730,14 +695,14 @@ export class KycService {
       const axiosError = error as AxiosError<any>;
       this.logger.error(
         'Surepass initialize failed',
-        this.describeProviderError(axiosError)
+        axiosError.response?.data || axiosError.message
       );
 
       return {
         success: false,
         status_code: axiosError.response?.status || 500,
         message_code: 'API_ERROR',
-        message: axiosError.response?.data?.message || 'Verification service error',
+        message: axiosError.response?.data?.message || axiosError.message,
         data: null as any
       };
     }
@@ -762,14 +727,14 @@ export class KycService {
       const axiosError = error as AxiosError<any>;
       this.logger.error(
         'Surepass download aadhaar failed',
-        this.describeProviderError(axiosError)
+        axiosError.response?.data || axiosError.message
       );
 
       return {
         success: false,
         status_code: axiosError.response?.status || 500,
         message_code: axiosError.response?.data?.message_code || 'API_ERROR',
-        message: axiosError.response?.data?.message || 'Verification service error',
+        message: axiosError.response?.data?.message || axiosError.message,
         data: null as any
       };
     }
@@ -855,17 +820,13 @@ export class KycService {
       kyc.verificationType === VerificationType.AADHAAR &&
       kyc.userId
     ) {
-      // Conditional, so parallel completions award the cashback only once
-      const verified = await this.userRepo.update(
-        { id: kyc.userId, isKycVerified: false },
-        {
+      await this.userRepo.update(kyc.userId, {
         isKycVerified: true,
         kycVerifiedAt: new Date(),
         aadhaarNumberMasked: aadhaarData.masked_aadhaar
-        }
-      );
+      });
 
-      if (verified.affected) await this.addKYCCashbackAmount(kyc);
+      await this.addKYCCashbackAmount(kyc);
     }
 
     this.logger.log(

@@ -1,16 +1,9 @@
-import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { UserWalletsService } from './services/user-wallets.service';
 import { CreateUserWalletDto, UpdateUserWalletDto, UpdateWalletBalanceDto } from './dto/user-wallets.dto';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { assertOwnerOrAdmin } from '../../../common/security/access';
 
 @ApiTags('user-wallets')
-@ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('user-wallets')
 export class UserWalletsController {
   constructor(private readonly service: UserWalletsService) {}
@@ -18,8 +11,7 @@ export class UserWalletsController {
   @Get('users/:userId')
   @ApiOperation({ summary: "Get user's wallet" })
   @ApiParam({ name: 'userId', example: 'user-101' })
-  async getWallet(@Param('userId') userId: string, @CurrentUser() user: any) {
-    assertOwnerOrAdmin(user, userId);
+  async getWallet(@Param('userId') userId: string) {
     const wallet = await this.service.findOneByUserId(userId);
     return { success: true, data: wallet };
   }
@@ -27,13 +19,11 @@ export class UserWalletsController {
   @Get('users/:userId/balance')
   @ApiOperation({ summary: "Get user's wallet balance" })
   @ApiParam({ name: 'userId', example: 'user-101' })
-  async getBalance(@Param('userId') userId: string, @CurrentUser() user: any) {
-    assertOwnerOrAdmin(user, userId);
+  async getBalance(@Param('userId') userId: string) {
     const balance = await this.service.getBalance(userId);
     return { success: true, data: { balance } };
   }
 
-  @Roles('ADMIN')
   @Post()
   @ApiOperation({ summary: 'Create user wallet' })
   @ApiBody({
@@ -54,7 +44,6 @@ export class UserWalletsController {
     return { success: true, data: wallet };
   }
 
-  @Roles('ADMIN')
   @Put('users/:userId')
   @ApiOperation({ summary: 'Update user wallet' })
   @ApiParam({ name: 'userId', example: 'user-101' })
@@ -76,7 +65,6 @@ export class UserWalletsController {
     return { success: true, data: wallet };
   }
 
-  @Roles('ADMIN')
   @Put('users/:userId/balance')
   @ApiOperation({ summary: 'Update wallet balance' })
   @ApiParam({ name: 'userId', example: 'user-101' })

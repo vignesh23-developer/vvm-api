@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-  UnauthorizedException
-} from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'crypto';
 import { DeviceInfoDto } from '../login/dto/device-info.dto';
@@ -15,9 +10,10 @@ export class GoogleOAuthService {
   // AES-256-GCM settings
   private readonly ALGO = 'aes-256-gcm';
   private readonly STATE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-  // nonce -> expiry of states already used on this instance
-  private readonly usedNonces = new Map<string, number>();
-  private readonly logger = new Logger(GoogleOAuthService.name);
+  private readonly STATE_KEY = Buffer.from(
+    process.env.OAUTH_STATE_SECRET!, // MUST be 32 bytes (hex)
+    'hex'
+  );
 
   constructor() {
     this.client = new OAuth2Client(
@@ -25,15 +21,6 @@ export class GoogleOAuthService {
       process.env.GOOGLE_CLIENT_SECRET,
       process.env.GOOGLE_REDIRECT_URI
     );
-  }
-
-  private get stateKey(): Buffer {
-    const secret = process.env.OAUTH_STATE_SECRET ?? '';
-    if (!/^[0-9a-f]{64}$/i.test(secret)) {
-      this.logger.error('OAUTH_STATE_SECRET must be 64 hex characters');
-      throw new ServiceUnavailableException('Google sign-in is unavailable');
-    }
-    return Buffer.from(secret, 'hex');
   }
 
   /* =====================================================
@@ -57,8 +44,7 @@ export class GoogleOAuthService {
       throw new UnauthorizedException('Invalid Google payload');
     }
 
-    // Accounts are looked up by this address, so it has to be there and verified
-    if (payload.email_verified !== true || !payload.email) {
+    if (!payload.email_verified) {
       throw new UnauthorizedException('Google email not verified');
     }
 
@@ -72,10 +58,6 @@ export class GoogleOAuthService {
      OAUTH START: build Google URL
      ===================================================== */
   getGoogleOAuthUrl(state: string): string {
-    // The redirect URI comes from configuration only, never from the request
-    if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_REDIRECT_URI) {
-      throw new ServiceUnavailableException('Google sign-in is unavailable');
-    }
     const params = new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!,
       redirect_uri: process.env.GOOGLE_REDIRECT_URI!,
@@ -105,7 +87,7 @@ export class GoogleOAuthService {
     };
 
     const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv(this.ALGO, this.stateKey, iv);
+    const cipher = crypto.createCipheriv(this.ALGO, this.STATE_KEY, iv);
 
     const encrypted = Buffer.concat([
       cipher.update(JSON.stringify(payload), 'utf8'),
@@ -126,7 +108,6 @@ export class GoogleOAuthService {
     userAgent?: string;
     referralCode?: string;
   } {
-    const key = this.stateKey;
     try {
       const buffer = Buffer.from(state, 'base64url');
 
@@ -136,7 +117,7 @@ export class GoogleOAuthService {
 
       const decipher = crypto.createDecipheriv(
         this.ALGO,
-        key,
+        this.STATE_KEY,
         iv
       );
       decipher.setAuthTag(tag);
@@ -151,7 +132,6 @@ export class GoogleOAuthService {
       if (!payload.exp || Date.now() > payload.exp) {
         throw new UnauthorizedException('OAuth state expired');
       }
-      this.consumeNonce(payload.nonce, payload.exp);
 
       return {
         device: payload.device,
@@ -162,19 +142,5 @@ export class GoogleOAuthService {
     } catch {
       throw new UnauthorizedException('Invalid OAuth state');
     }
-  }
-
-  /* =====================================================
-     STATE: single use
-     ===================================================== */
-  private consumeNonce(nonce: unknown, exp: number): void {
-    const now = Date.now();
-    for (const [used, expiry] of this.usedNonces) {
-      if (expiry < now) this.usedNonces.delete(used);
-    }
-    if (typeof nonce !== 'string' || this.usedNonces.has(nonce)) {
-      throw new UnauthorizedException('OAuth state already used');
-    }
-    this.usedNonces.set(nonce, exp);
   }
 }

@@ -9,7 +9,7 @@ import {
   Index
 } from 'typeorm';
 import { Property } from './properties.entity';
-import { User } from '../../users/entities/user.entity';
+import { User } from '../../users';
 
 
 @Entity('property_reports')

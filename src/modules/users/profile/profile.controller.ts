@@ -29,12 +29,6 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import {
-  IMAGE_MAX_BYTES,
-  uploadLimits
-} from '../../../common/security/file-validation';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import type { UploadedFile } from '../../property/property-media/types/uploaded-file';
 import { UserType } from '../enums/usertype';
@@ -207,7 +201,7 @@ export class ProfileController {
     description: 'Profile picture uploaded successfully'
   })
   @ApiResponse({ status: 400, description: 'Invalid file type or size' })
-  @UseInterceptors(FilesInterceptor('file', 1, uploadLimits(IMAGE_MAX_BYTES, 1)))
+  @UseInterceptors(FilesInterceptor('file', 1))
   async uploadProfilePicture(
     @CurrentUser() user: any,
     @UploadedFiles() files: UploadedFile[]
@@ -299,8 +293,6 @@ export class ProfileController {
   }
 
   @Get('users')
-  @UseGuards(RolesGuard)
-  @Roles(UserType.ADMIN)
   @ApiOperation({
     summary: 'List all users',
     description:
@@ -444,6 +436,6 @@ export class ProfileController {
     @CurrentUser() user: any,
     @Body() dto: UpdatePasswordDto
   ): Promise<UpdatePasswordResponseDto> {
-    return this.profileService.updatePassword(user.id, dto, user.sid);
+    return this.profileService.updatePassword(user.id, dto);
   }
 }

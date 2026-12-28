@@ -8,9 +8,7 @@ describe('RegisterController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RegisterController],
-    })
-      .useMocker(() => ({}))
-      .compile();
+    }).compile();
 
     controller = module.get<RegisterController>(RegisterController);
   });

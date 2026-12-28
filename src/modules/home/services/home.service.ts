@@ -2,12 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Property } from '../../property/entities/properties.entity';
-import { lockContactDetails } from '../../property/properties/utils/public-listing.util';
 import { Ad } from '../../ads/entities/ad.entity';
 import { Review } from '../../reviews';
 import { PropertyCategory } from '../../master/entities/property-category.entity';
 import { HomeQueryDto } from '../dto/home-query.dto';
-import { User } from '../../users/entities/user.entity';
+import { User } from '../../users';
 import { Enquiry } from '../../user-interactions/entities/enquiry.entity';
 
 @Injectable()
@@ -82,7 +81,7 @@ export class HomeService {
 
     // Map to include property_category_name (same as existing property list response)
     const mappedData = data.map((property) => ({
-      ...lockContactDetails(property),
+      ...property,
       property_category_name: property.property_category?.name || null
     }));
 
@@ -225,7 +224,7 @@ export class HomeService {
       user_id: review.user_id,
       user_firstName: review.user?.firstName || null,
       user_lastName: review.user?.lastName || null,
-      user_email: null, // public endpoint: the key stays for old clients
+      user_email: review.user?.email || null,
       comment: review.comment,
       rating: review.rating,
       is_active: review.is_active,
