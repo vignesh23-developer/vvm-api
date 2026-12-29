@@ -26,9 +26,7 @@ describe('RolesController', () => {
           useValue: mockRolesService,
         },
       ],
-    })
-      .useMocker(() => ({}))
-      .compile();
+    }).compile();
 
     controller = module.get<RolesController>(RolesController);
     service = module.get<RolesService>(RolesService);
@@ -125,9 +123,7 @@ describe('RolesController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [RolesController],
-    })
-      .useMocker(() => ({}))
-      .compile();
+    }).compile();
 
     controller = module.get<RolesController>(RolesController);
   });

@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { sanitizeResponse } from '../security/sanitize-response';
 import { ApiSuccessResponse } from '../interfaces/api-response.interface';
 
 @Injectable()
@@ -35,7 +34,7 @@ export class ResponseTransformInterceptor<T>
 
         return {
           statusCode,
-          data: sanitizeResponse(data, request.user),
+          data,
           message: this.getSuccessMessage(request.method, statusCode),
           timestamp: new Date().toISOString(),
         };

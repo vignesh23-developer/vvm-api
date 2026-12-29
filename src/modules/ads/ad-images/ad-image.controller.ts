@@ -16,13 +16,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody
 import { AdImageService } from './services/ad-image.service';
 import { UpdateAdImageDto } from './dto/create-ad-image.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { OptionalJwtAuthGuard } from '../../auth/guards/optional-jwt-auth.guard';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import {
-  LISTING_IMAGE_MAX_BYTES,
-  uploadLimits
-} from '../../../common/security/file-validation';
-import type { UploadedFile } from '../../property/property-media/types/uploaded-file';
+import { UploadedFile } from '../../property/property-media/types/uploaded-file';
 import type { UploadMediaMeta } from '../../property/property-media/types/upload-media-meta';
 
 @ApiTags('ad-images')
@@ -34,7 +28,7 @@ export class AdImageController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiParam({ name: 'adId', example: '11111111-1111-1111-1111-111111111111' })
-  @UseInterceptors(FilesInterceptor('files', 10, uploadLimits(LISTING_IMAGE_MAX_BYTES, 10))) // Max 10 files
+  @UseInterceptors(FilesInterceptor('files', 10)) // Max 10 files
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     description: 'Upload one or more image files and optional per-file metadata via items[] matching file order',
@@ -89,11 +83,9 @@ export class AdImageController {
   @ApiResponse({ status: 201, description: 'Images uploaded successfully' })
   async uploadImages(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @UploadedFiles() files: UploadedFile[],
     @Body() body: any,
   ) {
-    await this.adImageService.assertCanManage(adId, user);
     if (!files || files.length === 0) {
       throw new BadRequestException('No files uploaded');
     }
@@ -174,15 +166,14 @@ export class AdImageController {
   }
 
   @Get()
-  @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({ summary: 'Get all images for an ad' })
   @ApiParam({ name: 'adId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiResponse({
     status: 200,
     description: 'Images retrieved successfully',
   })
-  async getAdImages(@Param('adId') adId: string, @CurrentUser() user?: any) {
-    return this.adImageService.findVisibleByAdId(adId, user);
+  async getAdImages(@Param('adId') adId: string) {
+    return this.adImageService.findByAdId(adId);
   }
 
   @Patch(':imageId')
@@ -207,13 +198,10 @@ export class AdImageController {
   })
   @ApiResponse({ status: 200, description: 'Image updated successfully' })
   async updateImage(
-    @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @Param('imageId') imageId: string,
     @Body() updateDto: UpdateAdImageDto,
   ) {
-    await this.adImageService.assertCanManage(adId, user);
-    return this.adImageService.updateImage(adId, imageId, updateDto);
+    return this.adImageService.updateImage(imageId, updateDto);
   }
 
   @Delete(':imageId')
@@ -223,13 +211,8 @@ export class AdImageController {
   @ApiParam({ name: 'adId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiParam({ name: 'imageId', example: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
   @ApiResponse({ status: 200, description: 'Image deleted successfully' })
-  async deleteImage(
-    @Param('adId') adId: string,
-    @CurrentUser() user: any,
-    @Param('imageId') imageId: string,
-  ) {
-    await this.adImageService.assertCanManage(adId, user);
-    return this.adImageService.deleteImage(adId, imageId);
+  async deleteImage(@Param('imageId') imageId: string) {
+    return this.adImageService.deleteImage(imageId);
   }
 
   @Post('reorder')
@@ -259,10 +242,8 @@ export class AdImageController {
   @ApiResponse({ status: 200, description: 'Images reordered successfully' })
   async reorderImages(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @Body('imageIds') imageIds: string[],
   ) {
-    await this.adImageService.assertCanManage(adId, user);
     return this.adImageService.reorderImages(adId, imageIds);
   }
 
@@ -275,10 +256,8 @@ export class AdImageController {
   @ApiResponse({ status: 200, description: 'Primary image set successfully' })
   async setPrimaryImage(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @Param('imageId') imageId: string,
   ) {
-    await this.adImageService.assertCanManage(adId, user);
     return this.adImageService.setPrimaryImage(adId, imageId);
   }
 }

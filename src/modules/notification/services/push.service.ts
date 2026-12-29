@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { PinoLogger } from 'nestjs-pino';
 import * as admin from 'firebase-admin';
 import { Not, IsNull } from 'typeorm';
-import { DeviceSession } from '../../shared/entities/device-session.entity';
+import { DeviceSession } from '../../shared';
 
 
 export interface PushPayload {

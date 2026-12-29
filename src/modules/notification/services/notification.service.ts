@@ -17,7 +17,7 @@ import {
   NotificationEntityType,
   NotificationProvider
 } from '../enums/notification.enum';
-import { EmailService } from '../../shared/services/email/email.service';
+import { EmailService } from '../../shared';
 import { SmsService } from '../../shared/services/sms/sms.service';
 import { WhatsAppService } from '../../shared/services/whatsapp/whatsapp.service';
 import {

@@ -131,7 +131,7 @@ export class ReviewService {
       user_id: review.user_id,
       user_firstName: review.user?.firstName || null,
       user_lastName: review.user?.lastName || null,
-      user_email: null, // public endpoint: the key stays for old clients
+      user_email: review.user?.email || null,
       comment: review.comment,
       rating: review.rating,
       is_active: review.is_active,

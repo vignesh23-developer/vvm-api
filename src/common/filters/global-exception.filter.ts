@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { PinoLogger } from 'nestjs-pino';
 import { QueryFailedError } from 'typeorm';
-import { redactUrl } from '../security/redact-url';
 
 @Catch()
 @Injectable()
@@ -63,7 +62,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       requestId,
       status,
       method: req.method,
-      url: redactUrl(req.originalUrl || req.url),
+      url: req.originalUrl || req.url,
       ip: req.ip,
       user: req.user
         ? { id: req.user.sub || req.user.id, roles: req.user.roles }
@@ -80,18 +79,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     this.logger.error(
       logContext,
-      `[${req.method}] ${redactUrl(req.originalUrl || req.url)} -> ${message}`
+      `[${req.method}] ${req.originalUrl || req.url} -> ${message}`
     );
 
-    // Nest puts the requested URL into its own 404 message
-    if (typeof message === 'string') message = redactUrl(message);
-
     // Build response body
-    const isDev = process.env.NODE_ENV === 'development';
+    const isDev = (process.env.NODE_ENV || 'development') === 'development';
     const body: any = {
       statusCode: status,
       message,
-      path: redactUrl(req.originalUrl || req.url),
+      path: req.originalUrl || req.url,
       method: req.method,
       timestamp: new Date().toISOString(),
       requestId

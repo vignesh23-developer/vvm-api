@@ -18,8 +18,7 @@ import {
 import { PropertyLeadService } from './services/property-lead.service';
 import { UpdateLeadStatusDto } from './dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles, RolesGuard } from '../../auth';
 
 
 @ApiTags('Property Leads')

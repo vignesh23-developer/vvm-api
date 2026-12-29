@@ -198,9 +198,9 @@ export class AdReportController {
   })
   async stats(
     @CurrentUser() user: any,
-    @Query('filterByRole') _filterByRole?: string
+    @Query('filterByRole') filterByRole?: string
   ) {
-    return this.service.stats(user);
+    return this.service.stats(user, filterByRole === 'true');
   }
 
   // NEW ENDPOINT - Get reports for specific ad
@@ -223,7 +223,7 @@ export class AdReportController {
   @ApiOperation({
     summary: 'Get report details',
     description:
-      'Get report details. Listing owner or admin only.'
+      'Get report details. Use checkAccess=true for role-based access check.'
   })
   @ApiResponse({
     status: 200,
@@ -240,9 +240,9 @@ export class AdReportController {
   async get(
     @Param('id') id: string,
     @CurrentUser() user: any,
-    @Query('checkAccess') _checkAccess?: string
+    @Query('checkAccess') checkAccess?: string
   ) {
-    return this.service.get(id, user);
+    return this.service.get(id, user, checkAccess === 'true');
   }
 
   // EXISTING ENDPOINT - Backward compatible
@@ -250,7 +250,7 @@ export class AdReportController {
   @ApiOperation({
     summary: 'Resolve a report',
     description:
-      'Resolve a report. Admin only.'
+      'Resolve a report. Use checkAdmin=true to restrict to admin only.'
   })
   @ApiResponse({ status: 200, description: 'Report resolved successfully' })
   @ApiResponse({ status: 404, description: 'Report not found' })
@@ -259,14 +259,14 @@ export class AdReportController {
     name: 'checkAdmin',
     required: false,
     type: Boolean,
-    description: 'Deprecated: always admin only'
+    description: 'Restrict to admin only (default: false)'
   })
   @ApiBody({ type: ResolveAdReportDto })
   async resolve(
     @Param('id') id: string,
     @Body() body: ResolveAdReportDto,
     @CurrentUser() user: any,
-    @Query('checkAdmin') _checkAdmin?: string
+    @Query('checkAdmin') checkAdmin?: string
   ) {
     const reviewerId = body?.reviewer_id || user?.id;
     return this.service.resolve(
@@ -274,7 +274,8 @@ export class AdReportController {
       reviewerId,
       body?.resolution_notes,
       body?.resolution_action,
-      user
+      user,
+      checkAdmin === 'true'
     );
   }
 
@@ -283,7 +284,7 @@ export class AdReportController {
   @ApiOperation({
     summary: 'Dismiss a report',
     description:
-      'Dismiss a report. Admin only.'
+      'Dismiss a report. Use checkAdmin=true to restrict to admin only.'
   })
   @ApiResponse({ status: 200, description: 'Report dismissed successfully' })
   @ApiResponse({ status: 404, description: 'Report not found' })
@@ -292,21 +293,22 @@ export class AdReportController {
     name: 'checkAdmin',
     required: false,
     type: Boolean,
-    description: 'Deprecated: always admin only'
+    description: 'Restrict to admin only (default: false)'
   })
   @ApiBody({ type: DismissAdReportDto })
   async dismiss(
     @Param('id') id: string,
     @Body() body: DismissAdReportDto,
     @CurrentUser() user: any,
-    @Query('checkAdmin') _checkAdmin?: string
+    @Query('checkAdmin') checkAdmin?: string
   ) {
     const reviewerId = body?.reviewer_id || user?.id;
     return this.service.dismiss(
       id,
       reviewerId,
       body?.resolution_notes,
-      user
+      user,
+      checkAdmin === 'true'
     );
   }
 }

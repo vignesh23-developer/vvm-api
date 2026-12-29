@@ -195,10 +195,9 @@ export class EnquiryController {
   })
   async getStats(
     @CurrentUser() user: any,
-    // Accepted for old clients; the limits now always apply
-    @Query('filterByRole') _filterByRole?: string
+    @Query('filterByRole') filterByRole?: string
   ) {
-    return this.enquiryService.getStats(user);
+    return this.enquiryService.getStats(user, filterByRole === 'true');
   }
 
   @Get('by-entity/:entity_type/:entity_id')
@@ -223,7 +222,7 @@ export class EnquiryController {
     name: 'checkAccess',
     required: false,
     type: Boolean,
-    description: 'Deprecated: access is always checked'
+    description: 'Enable access check (default: false)'
   })
   @ApiResponse({ status: 200, description: 'Enquiries retrieved successfully' })
   async findByEntity(
@@ -262,17 +261,16 @@ export class EnquiryController {
     name: 'checkAccess',
     required: false,
     type: Boolean,
-    description: 'Deprecated: access is always checked'
+    description: 'Enable access check (default: false)'
   })
   @ApiResponse({ status: 200, description: 'Enquiry retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Enquiry not found' })
   async findOne(
     @Param('id') id: string,
     @CurrentUser() user: any,
-    // Accepted for old clients; access is now always checked
-    @Query('checkAccess') _checkAccess?: string
+    @Query('checkAccess') checkAccess?: string
   ) {
-    return this.enquiryService.findOne(id, user);
+    return this.enquiryService.findOne(id, user, checkAccess === 'true');
   }
 
   @Patch(':id/status')
@@ -285,7 +283,7 @@ export class EnquiryController {
     name: 'checkAccess',
     required: false,
     type: Boolean,
-    description: 'Deprecated: access is always checked'
+    description: 'Enable access check (default: false)'
   })
   @ApiBody({
     schema: {
@@ -306,13 +304,13 @@ export class EnquiryController {
     @Param('id') id: string,
     @Body('status') status: string,
     @CurrentUser() user: any,
-    // Accepted for old clients; access is now always checked
-    @Query('checkAccess') _checkAccess?: string
+    @Query('checkAccess') checkAccess?: string
   ) {
     return this.enquiryService.updateStatus(
       id,
       status,
-      user
+      user,
+      checkAccess === 'true'
     );
   }
 }

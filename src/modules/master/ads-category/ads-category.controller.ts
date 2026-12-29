@@ -5,18 +5,13 @@ import {
   Param,
   Patch,
   Post,
-  Query,
-  UseGuards
+  Query
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AdsCategoryService } from './services/ads-category.service';
 import { AdsCategoryResponseDto } from './dto/ads-category-response.dto';
 import { CreateAdsCategoryDto } from './dto/create-ads-category.dto';
 import { UpdateAdsCategoryDto } from './dto/update-ads-category.dto';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Ads Category')
 @Controller('master/ads-category')
@@ -120,9 +115,6 @@ export class AdsCategoryController {
       sortOrder: 0
     }
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Post()
   create(@Body() dto: CreateAdsCategoryDto) {
     return this.service.create(dto);
@@ -135,9 +127,6 @@ export class AdsCategoryController {
     type: AdsCategoryResponseDto
   })
   @ApiResponse({ status: 404, description: 'Not Found' })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateAdsCategoryDto) {
     return this.service.update(id, dto);
@@ -150,9 +139,6 @@ export class AdsCategoryController {
     description: 'Updated category',
     type: AdsCategoryResponseDto
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Query('isActive') isActive: string) {
     return this.service.updateStatus(id, isActive === 'true');

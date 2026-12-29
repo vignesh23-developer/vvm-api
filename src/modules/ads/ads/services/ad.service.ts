@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Ad } from '../../entities/ad.entity';
@@ -9,13 +9,7 @@ import { Favorite } from '../../../user-interactions/entities/favorite.entity';
 import { EntityView } from '../../../user-interactions/entities/entity-view.entity';
 import { Enquiry } from '../../../user-interactions/entities/enquiry.entity';
 import { AdIndexingService } from '../../../search/services/ad-indexing.service';
-import { assertOwnerOrAdmin, RequestUser } from '../../../../common/security/access';
 import { UserType } from '../../../users/enums/usertype';
-import {
-  AD_VISIBILITY_COLUMNS,
-  canViewAd,
-  publicAdWhere
-} from '../utils/public-ad.util';
 
 @Injectable()
 export class AdService {
@@ -118,7 +112,7 @@ export class AdService {
     whereConditions.id = In(favoriteAdIds);
 
     const queryOptions = {
-      where: publicAdWhere(whereConditions),
+      where: whereConditions,
       order: { created_at: 'DESC' as const },
       ...(limit > 0 && { skip: skipCount, take: limit }),
       relations: { images: true, category: true }
@@ -167,33 +161,6 @@ export class AdService {
     return conditions;
   }
 
-  /** Throws unless the caller owns the ad or is an admin. */
-  async assertCanManage(id: string, user: RequestUser): Promise<void> {
-    const ad = await this.adRepo.findOne({
-      where: { id },
-      select: ['id', 'owner_id']
-    });
-    if (!ad) throw new NotFoundException('Ad not found');
-    assertOwnerOrAdmin(
-      user,
-      ad.owner_id,
-      'You can only manage your own ads'
-    );
-  }
-
-  /** Like findOne, but an ad the viewer may not see does not exist for them. */
-  async findVisible(id: string, viewer?: RequestUser | null, recordView = false) {
-    const ad = await this.adRepo.findOne({
-      where: { id },
-      select: [...AD_VISIBILITY_COLUMNS]
-    });
-    if (!ad || !canViewAd(ad, viewer)) {
-      throw new NotFoundException('Ad not found');
-    }
-    return this.findOne(id, viewer?.id, viewer?.roles, recordView);
-  }
-
-  // Does not check who is asking; use findVisible() for that
   async findOne(
     id: string,
     userId?: string,
@@ -222,15 +189,6 @@ export class AdService {
       category_name: entity.category?.name || null,
       is_user_favorite: false
     };
-
-    if (
-      !userRoles?.includes(UserType.ADMIN) &&
-      (!userId || entity.owner_id !== userId)
-    ) {
-      // Review notes and who reported the ad are not for other users
-      delete data.approvals;
-      delete data.reports;
-    }
 
     if (userId) {
       const isDisplayAllRecords =
@@ -421,7 +379,12 @@ export class AdService {
       is_published: false,
       is_verified: false,
       approval_status: 'UNDER_REVIEW',
-      published_at: null
+      published_at:
+        dto.is_published !== undefined
+          ? dto.is_published
+            ? new Date()
+            : null
+          : existing.published_at
     } as any);
 
     if (dto.is_boosted !== undefined) {
@@ -477,18 +440,10 @@ export class AdService {
   }
 
   async publish(id: string) {
-    // The condition is part of the UPDATE, so an edit that sends the ad back to
-    // review at the same moment cannot be overtaken.
-    const { affected } = await this.adRepo.update(
-      { id, approval_status: 'APPROVED' },
-      { is_published: true, published_at: new Date() }
-    );
-    if (!affected) {
-      throw new ForbiddenException(
-        'This ad must be approved by an admin before it can be published'
-      );
-    }
-
+    await this.adRepo.update(id, {
+      is_published: true,
+      published_at: new Date()
+    });
     await this.adIndexingService.updateAd(id);
     return this.findOne(id);
   }
@@ -559,8 +514,7 @@ export class AdService {
       where: {
         is_active: true,
         is_boosted: true,
-        is_published: true,
-        approval_status: 'APPROVED'
+        is_published: true
       },
       order: {
         boost_priority: 'DESC',
@@ -585,8 +539,7 @@ export class AdService {
       where: {
         is_active: true,
         is_top_listing: true,
-        is_published: true,
-        approval_status: 'APPROVED'
+        is_published: true
       },
       order: {
         top_listing_expires_at: 'DESC',
@@ -611,7 +564,7 @@ export class AdService {
 
   async findAllEnhanced(page = 1, limit = 10) {
     const [data, total] = await this.adRepo.findAndCount({
-      where: { is_active: true, is_published: true, approval_status: 'APPROVED' },
+      where: { is_active: true, is_published: true },
       order: {
         is_top_listing: 'DESC',
         is_boosted: 'DESC',

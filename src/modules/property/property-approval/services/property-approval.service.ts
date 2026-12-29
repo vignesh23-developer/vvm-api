@@ -14,10 +14,6 @@ import { NotificationEntityType } from '../../../notification/enums/notification
 import { User } from '../../../users/entities/user.entity';
 import { UserWalletsService } from '../../../payment/user-wallets/services/user-wallets.service';
 import { WalletTransactionsService } from '../../../payment/wallet-transactions/services/wallet-transactions.service';
-import {
-  assertOwnerOrAdmin,
-  RequestUser
-} from '../../../../common/security/access';
 
 @Injectable()
 export class PropertyApprovalService {
@@ -57,12 +53,11 @@ export class PropertyApprovalService {
     return row;
   }
 
-  async getByPropertyId(propertyId: string, user: RequestUser) {
+  async getByPropertyId(propertyId: string) {
     const property = await this.propertyRepo.findOne({
       where: { id: propertyId }
     });
     if (!property) throw new NotFoundException('Property not found');
-    assertOwnerOrAdmin(user, property.owner_id);
 
     const approvals = await this.approvalRepo.findOne({
       where: { property_id: propertyId },
@@ -148,7 +143,6 @@ export class PropertyApprovalService {
       approval_status: 'APPROVED',
       approved_at: new Date(),
       is_published: true,
-      published_at: new Date(),
       is_verified: true
     });
 
@@ -357,27 +351,58 @@ export class PropertyApprovalService {
   }
 
   private async addPropertyCashbackAmount(property: Property) {
+    console.log('[Property Cashback] Starting cashback process for user:', property.owner_id);
+    console.log('[Property Cashback] Property ID:', property.id);
+    console.log('[Property Cashback] Cashback amount:', this.propertyRewardCashback);
+
     try {
+      console.log('[Property Cashback] Step 1: Finding wallet for user:', property.owner_id);
       let wallet = await this.userWalletService.findOneByUserId(property.owner_id);
+      console.log('[Property Cashback] Step 1 Result - Wallet found:', wallet ? 'YES' : 'NO');
+      console.log('[Property Cashback] Step 1 Result - Wallet data:', JSON.stringify(wallet, null, 2));
 
       // Create wallet if it doesn't exist
       if (!wallet) {
+        console.log('[Property Cashback] Step 2: Creating new wallet for user:', property.owner_id);
         await this.userWalletService.create({ user_id: property.owner_id });
         this.logger.log(`User wallet created for user ${property.owner_id}`);
+        console.log('[Property Cashback] Step 2: Wallet created successfully');
         
+        console.log('[Property Cashback] Step 3: Fetching newly created wallet');
         wallet = await this.userWalletService.findOneByUserId(property.owner_id);
+        console.log('[Property Cashback] Step 3 Result - New wallet data:', JSON.stringify(wallet, null, 2));
+      } else {
+        console.log('[Property Cashback] Step 2: Wallet already exists, skipping creation');
       }
 
+      // Log current balance before increment
+      console.log('[Property Cashback] Step 4: Current wallet balance');
+      console.log('[Property Cashback] Step 4 - Raw balance value:', wallet.balance);
+      console.log('[Property Cashback] Step 4 - Balance type:', typeof wallet.balance);
+
       // Update wallet balance and get updated wallet (incrementBalance handles the addition)
+      console.log('[Property Cashback] Step 5: Incrementing wallet balance');
+      console.log('[Property Cashback] Step 5 - User ID:', property.owner_id);
+      console.log('[Property Cashback] Step 5 - Amount to add:', this.propertyRewardCashback);
+      
       const updatedWallet = await this.userWalletService.incrementBalance(
         property.owner_id,
         this.propertyRewardCashback
       );
 
-      // Get the actual balance after increment (incrementBalance already did the calculation)
-      const balanceAfter = Number(updatedWallet.balance) || 0;
+      console.log('[Property Cashback] Step 5 Result - Increment completed');
+      console.log('[Property Cashback] Step 5 Result - Updated wallet data:', JSON.stringify(updatedWallet, null, 2));
+      console.log('[Property Cashback] Step 5 Result - Updated balance value:', updatedWallet.balance);
+      console.log('[Property Cashback] Step 5 Result - Updated balance type:', typeof updatedWallet.balance);
 
-      await this.walletTransactionsService.createCredit({
+      // Get the actual balance after increment (incrementBalance already did the calculation)
+      console.log('[Property Cashback] Step 6: Getting final balance from updated wallet');
+      const balanceAfter = Number(updatedWallet.balance) || 0;
+      console.log('[Property Cashback] Step 6 Result - Balance after:', balanceAfter);
+
+      // Create transaction record
+      console.log('[Property Cashback] Step 7: Creating wallet transaction record');
+      console.log('[Property Cashback] Step 7 - Transaction data:', {
         user_wallet_id: wallet.id,
         amount: this.propertyRewardCashback,
         balance_after: balanceAfter,
@@ -387,10 +412,41 @@ export class PropertyApprovalService {
         description: 'Property approval cashback - 3rd property approved'
       });
 
+      const transaction = await this.walletTransactionsService.createCredit({
+        user_wallet_id: wallet.id,
+        amount: this.propertyRewardCashback,
+        balance_after: balanceAfter,
+        source: 'PROPERTY_APPROVAL',
+        reference_type: 'PROPERTY',
+        reference_id: property.id,
+        description: 'Property approval cashback - 3rd property approved'
+      });
+
+      console.log('[Property Cashback] Step 7 Result - Transaction created:', JSON.stringify(transaction, null, 2));
+
+      console.log('[Property Cashback] Step 8: Cashback process completed successfully');
+      // Get previous balance for summary (from original wallet)
+      const previousBalance = Number(wallet.balance) || 0;
+      
+      console.log('[Property Cashback] Final Summary:', {
+        userId: property.owner_id,
+        propertyId: property.id,
+        cashbackAmount: this.propertyRewardCashback,
+        previousBalance: previousBalance,
+        newBalance: balanceAfter,
+        transactionId: transaction?.id || 'N/A'
+      });
+
       this.logger.log(
         `Property cashback ₹${this.propertyRewardCashback} credited to user ${property.owner_id}. New balance: ₹${balanceAfter}`
       );
     } catch (error) {
+      console.error('[Property Cashback] ERROR - Failed to credit cashback');
+      console.error('[Property Cashback] ERROR - User ID:', property.owner_id);
+      console.error('[Property Cashback] ERROR - Property ID:', property.id);
+      console.error('[Property Cashback] ERROR - Error details:', error);
+      console.error('[Property Cashback] ERROR - Error stack:', error?.stack);
+      
       this.logger.error(
         `Failed to credit property cashback for user ${property.owner_id}`,
         error
