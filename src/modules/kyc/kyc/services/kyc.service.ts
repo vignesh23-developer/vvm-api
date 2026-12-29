@@ -851,6 +851,14 @@ export class KycService {
       });
 
       await this.addKYCCashbackAmount(kyc);
+      // Automatically create Agent Company Profile after successful KYC.
+      await this.ensureAgentCompanyProfile(
+        kyc.userId,
+        aadhaarData.full_name,
+        aadhaarData.full_address,
+        aadhaarData.address,
+        aadhaarData.zip
+      );
     }
 
     this.logger.log(

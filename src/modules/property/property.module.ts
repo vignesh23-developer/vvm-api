@@ -29,6 +29,7 @@ import { EntityView } from '../user-interactions/entities/entity-view.entity';
 import { Enquiry } from '../user-interactions/entities/enquiry.entity';
 import { NotificationModule } from '../notification/notification.module';
 import { PaymentModule } from '../payment/payment.module';
+import { UsersModule } from '../users/users.module';
 
 const services = [
   OptionalJwtAuthGuard,
@@ -47,6 +48,7 @@ const services = [
     UserInteractionsModule,
     NotificationModule,
     PaymentModule,
+    UsersModule,
     TypeOrmModule.forFeature([
       Property,
       PropertyCategory,
