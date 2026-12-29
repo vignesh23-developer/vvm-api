@@ -37,6 +37,8 @@ import {
 } from '../../../notification/services/notification.service';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { WalletTransactionsService } from '../../../payment/wallet-transactions/services/wallet-transactions.service';
+import { AgentCompanyProfileService } from '../../../users/company-profile/service/agent-company-profile.service';
+import { UserType } from '../../../users/enums/usertype';
 
 interface SurepassInitResponse {
   data: {
@@ -115,7 +117,8 @@ export class KycService {
     private readonly walletTransactionsService: WalletTransactionsService,
     @Inject(forwardRef(() => UserSubscriptionService))
     private readonly userSubscriptionService: UserSubscriptionService,
-    private readonly notificationService: NotificationService
+    private readonly notificationService: NotificationService,
+    private readonly agentCompanyProfileService: AgentCompanyProfileService
   ) {
     this.apiKey = this.config.getOrThrow<string>('SUREPASS_API_KEY');
     this.baseUrl = this.config.get<string>(
@@ -430,6 +433,26 @@ export class KycService {
     }
 
     if (kyc.status === KycStatus.VERIFIED) {
+      const verifiedData = kyc.verifiedData as {
+        address?: string;
+        addressDetails?: Record<string, string>;
+        postalCode?: string;
+      } | null;
+
+      if (
+        kyc.entityType === KycEntityType.USER &&
+        kyc.verificationType === VerificationType.AADHAAR &&
+        kyc.userId
+      ) {
+        await this.ensureAgentCompanyProfile(
+          kyc.userId,
+          kyc.verifiedName,
+          verifiedData?.address,
+          verifiedData?.addressDetails,
+          verifiedData?.postalCode
+        );
+      }
+
       return {
         success: true,
         message: 'Verification already completed',
@@ -794,6 +817,7 @@ export class KycService {
       gender: aadhaarData.gender,
       address: aadhaarData.full_address,
       addressDetails: aadhaarData.address,
+      postalCode: aadhaarData.zip,
       fatherName: aadhaarData.father_name,
       careOf: aadhaarData.care_of,
 
@@ -832,6 +856,92 @@ export class KycService {
     this.logger.log(
       `KYC VERIFIED: ${kyc.verificationType} for ${kyc.entityType}:${kyc.entityId}`
     );
+  }
+
+  private async ensureAgentCompanyProfile(
+    userId: string,
+    verifiedName?: string,
+    fullAddress?: string,
+    addressDetails?: Record<string, string>,
+    postalCode?: string
+  ): Promise<void> {
+    try {
+      const user = await this.userRepo.findOne({
+        where: { id: userId }
+      });
+
+      if (!user) {
+        this.logger.warn(
+          `Agent profile creation skipped: user ${userId} not found`
+        );
+        return;
+      }
+
+      // Only create profile for AGENT users
+      if (!user.roles?.includes(UserType.AGENT)) {
+        return;
+      }
+
+      // Prevent duplicate profile creation
+      const existingProfiles =
+        await this.agentCompanyProfileService.findAllByUserId(
+          userId,
+          {}
+        );
+
+      if (existingProfiles.length > 0) {
+        this.logger.log(
+          `Agent profile already exists for user ${userId}`
+        );
+        return;
+      }
+
+      const clean = (value?: string | null): string | undefined =>
+        value?.trim() || undefined;
+
+      const agentName =
+        clean(verifiedName) ||
+        `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
+        'Agent';
+
+      const doorNumber =
+        clean(addressDetails?.house) || 'Not Provided';
+
+      const streetName =
+        clean(addressDetails?.street) ||
+        clean(addressDetails?.loc) ||
+        clean(addressDetails?.vtc) ||
+        'Not Provided';
+
+      await this.agentCompanyProfileService.create({
+        userId: user.id,
+        companyName: agentName.slice(0, 100),
+        door_number: doorNumber.slice(0, 200),
+        street_name: streetName.slice(0, 200),
+
+        contact_name: agentName,
+        contact_phone: user.phoneNumber || undefined,
+        contact_email: user.email || undefined,
+
+        address_line: clean(fullAddress),
+        city:
+          clean(addressDetails?.vtc) ||
+          clean(addressDetails?.loc),
+        district: clean(addressDetails?.dist),
+        state: clean(addressDetails?.state),
+        postal_code: clean(postalCode),
+        country: clean(addressDetails?.country) || 'India'
+      });
+
+      this.logger.log(
+        `Agent company profile created successfully for user ${userId}`
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to create agent company profile for user ${userId}`,
+        error instanceof Error ? error.stack : String(error)
+      );
+    }
   }
 
   private async addKYCCashbackAmount(

@@ -77,7 +77,7 @@ export class NotificationService {
     private readonly emailService: EmailService,
     private readonly smsService: SmsService,
     private readonly whatsAppService: WhatsAppService,
-    private readonly logger: PinoLogger
+    private readonly logger: PinoLogger,
   ) {
     this.logger.setContext(NotificationService.name);
   }
@@ -1003,9 +1003,9 @@ export class NotificationService {
     };
   }
 
-// ============================================
-// ADMIN BADGE COUNTS
-// ============================================
+  // ============================================
+  // ADMIN BADGE COUNTS
+  // ============================================
 
   private async getAdminBadgeCounts(
     notifications: number
