@@ -9,6 +9,8 @@ import { UploadedFile } from '../../../property/property-media/types/uploaded-fi
 import { UploadLogoMetaType } from '../type/upload-logo-meta.type';
 import { AgentIndexingService } from '../../../search/services/agent-indexing.service';
 import { AgentStatsService } from './agent-stats.service';
+import { User } from '../../entities/user.entity';
+import { UserType } from '../../enums/usertype';
 import { Property } from '../../../property/entities/properties.entity';
 
 @Injectable()
@@ -20,8 +22,10 @@ export class AgentCompanyProfileService {
     private readonly propertyRepo: Repository<Property>,
     private readonly agentStatsService: AgentStatsService,
     private readonly s3StorageService: S3StorageService,
-    private readonly agentIndexingService: AgentIndexingService
-  ) {}
+    private readonly agentIndexingService: AgentIndexingService,
+    @InjectRepository(User)
+    private readonly userRepo: Repository<User>,
+  ) { }
 
   async findAll(filters?: any) {
     return this.agentCompanyProfileRepository.find({
@@ -30,11 +34,12 @@ export class AgentCompanyProfileService {
     });
   }
 
-  async findAllByUserId(userId: string, filters?: any) {
-    filters['userId'] = userId;
-    console.log(filters);
+  async findAllByUserId(userId: string, filters: any = {}) {
     return this.agentCompanyProfileRepository.find({
-      where: filters,
+      where: {
+        ...filters,
+        userId
+      },
       order: { updatedAt: 'DESC' },
     });
   }
@@ -79,13 +84,73 @@ export class AgentCompanyProfileService {
     });
     return count > 0;
   }
+  async ensureForAgentUser(
+    userId: string,
+    profileData: Partial<CreateAgentCompanyProfileDto> = {}
+  ) {
+    const user = await this.userRepo.findOne({
+      where: { id: userId }
+    });
 
+    if (
+      !user ||
+      !user.roles?.includes(UserType.AGENT) ||
+      !user.isKycVerified
+    ) {
+      return null;
+    }
+
+    const existing = await this.agentCompanyProfileRepository.findOne({
+      where: { userId }
+    });
+
+    if (existing) {
+      return existing;
+    }
+
+    const companyName =
+      profileData.companyName?.trim() ||
+      `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
+      'Agent';
+
+    return this.create({
+      ...profileData,
+      userId,
+      companyName: companyName.slice(0, 100),
+      door_number: profileData.door_number || 'Not Provided',
+      street_name: profileData.street_name || 'Not Provided',
+      contact_name: profileData.contact_name || companyName,
+      contact_phone: profileData.contact_phone || user.phoneNumber || undefined,
+      contact_email: profileData.contact_email || user.email || undefined
+    });
+  }
   async create(createAgentCompanyProfileDto: CreateAgentCompanyProfileDto) {
-    // Calculate expiry date if expiryDays is provided
+
+    // Automatically generate profileName if missing
+    if (!createAgentCompanyProfileDto.profileName) {
+      const baseName =
+        createAgentCompanyProfileDto.companyName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 38) || 'agent';
+
+      const userSuffix = createAgentCompanyProfileDto.userId
+        .replace(/-/g, '')
+        .slice(0, 8);
+
+      createAgentCompanyProfileDto.profileName =
+        `${baseName}-${userSuffix}`;
+    }
+
+    // Calculate expiry date
     let expiryDate: Date | undefined;
+
     if (createAgentCompanyProfileDto.expiryDays) {
       expiryDate = new Date();
-      expiryDate.setDate(expiryDate.getDate() + createAgentCompanyProfileDto.expiryDays);
+      expiryDate.setDate(
+        expiryDate.getDate() + createAgentCompanyProfileDto.expiryDays
+      );
     }
 
     const profile = this.agentCompanyProfileRepository.create({
@@ -93,8 +158,7 @@ export class AgentCompanyProfileService {
       expiryDate,
     });
 
-
-    let saved  = await this.agentCompanyProfileRepository.save(profile) as AgentCompanyProfile;
+    const saved = await this.agentCompanyProfileRepository.save(profile);
 
     await this.propertyRepo.update(
       { owner_id: saved.userId },
@@ -102,6 +166,7 @@ export class AgentCompanyProfileService {
     );
 
     await this.agentIndexingService.indexAgent(saved.id);
+
     return saved;
   }
 

@@ -26,7 +26,7 @@ import { PropertyCategory } from '../../../master/entities/property-category.ent
 import { isLayoutCategoryName } from '../utils/property-category.util';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { isInstagramUrl } from '../../property-media/utils/external-video-url';
-
+import { AgentCompanyProfileService } from '../../../users/company-profile/service/agent-company-profile.service';
 
 @Injectable()
 export class PropertyService {
@@ -54,7 +54,8 @@ export class PropertyService {
     @InjectRepository(Enquiry)
     private readonly enquiryRepo: Repository<Enquiry>,
     private readonly propertyIndexingService: PropertyIndexingService,
-    private readonly notificationService: NotificationService
+    private readonly notificationService: NotificationService,
+    private readonly agentCompanyProfileService: AgentCompanyProfileService
   ) { }
 
 
@@ -705,11 +706,40 @@ export class PropertyService {
     }
 
     let user = owner;
-    if (user && !user.roles.includes(UserType.AGENT)) {
+
+    const currentRoles = user.roles || [];
+
+    if (!currentRoles.includes(UserType.AGENT)) {
+      const updatedRoles = [...currentRoles, UserType.AGENT];
+
       await this.userRepo.update(ownerId, {
-        roles: [...user.roles, UserType.AGENT]
+        roles: updatedRoles
+      });
+
+      user.roles = updatedRoles;
+    }
+
+    // Automatically create Agent Company Profile
+    // Only when KYC is verified
+    if (
+      user.roles?.includes(UserType.AGENT) &&
+      user.isKycVerified
+    ) {
+      await this.agentCompanyProfileService.ensureForAgentUser(ownerId, {
+        companyName:
+          `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Agent',
+
+        contact_name:
+          `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Agent',
+
+        contact_phone: user.phoneNumber || undefined,
+        contact_email: user.email || undefined,
+
+        door_number: 'Not Provided',
+        street_name: 'Not Provided'
       });
     }
+
     await this.propertyIndexingService.indexProperty(saved.id);
 
     // Send property created notification to owner
