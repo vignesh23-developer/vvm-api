@@ -11,6 +11,7 @@ import { SharedModule } from '../shared/shared.module';
 import { PaymentModule } from '../payment/payment.module';
 import { SubscriptionModule } from '../subscription/subscription.module';
 import { NotificationModule } from '../notification/notification.module';
+import { UsersModule } from '../users/users.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { NotificationModule } from '../notification/notification.module';
     forwardRef(() => PaymentModule), // Contains PaymentOrdersService, PaymentTransactionsService, UserWalletsService
     forwardRef(() => SubscriptionModule), // Contains UserSubscriptionService
     forwardRef(() => NotificationModule),
+    forwardRef(() => UsersModule), // Contains UsersService
   ],
   controllers: [KycController],
   providers: [KycService, KycScheduler],
