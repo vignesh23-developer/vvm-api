@@ -3,7 +3,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class MyKycStatusResponseDto {
   @ApiProperty()
-  isVerified: boolean;
+  isVerified?: boolean;
 
   @ApiPropertyOptional()
   verifiedAt?: Date;
