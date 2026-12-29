@@ -1,5 +1,6 @@
 export enum UserType {
   ADMIN = 'ADMIN',
   AGENT = 'AGENT',
+  SERVICE_PROVIDER = 'SERVICE_PROVIDER',
   BUYER = 'BUYER'
 }

@@ -25,7 +25,10 @@ import { CreateAdDto } from './dto/create-ad.dto';
 import { UpdateAdDto } from './dto/update-ad.dto';
 import { AdResponseDto } from './dto/ad-response.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { UserType } from '../../users/enums/usertype';
 import { assertOwnerOrAdmin } from '../../../common/security/access';
 import { boundedInt } from '../../../common/security/bounded-int';
 import { AdImageGenerationService } from './services/ad-image-generation.service';
@@ -55,6 +58,8 @@ export class AdController {
   }
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles(UserType.AGENT, UserType.SERVICE_PROVIDER)
   @ApiOperation({ summary: 'Create a new ad' })
   @ApiResponse({
     status: 201,
@@ -63,6 +68,10 @@ export class AdController {
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden - only AGENT or SERVICE_PROVIDER can create ads'
+  })
   @ApiBody({
     description: 'New ad payload',
     type: CreateAdDto,

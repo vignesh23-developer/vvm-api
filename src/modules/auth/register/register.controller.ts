@@ -15,7 +15,7 @@ export class RegisterController {
   @ApiOperation({ summary: 'Send OTP for registration' })
   @ApiBody({
     type: SendRegistrationOtpDto,
-    description: 'Phone number to send registration OTP'
+    description: 'Phone number and OTP delivery channel(s) for registration'
   })
   @ApiStandardResponses(SendRegistrationOtpDto, {
     successStatus: 200,

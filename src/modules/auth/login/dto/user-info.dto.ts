@@ -33,6 +33,9 @@ export class UserInfoDto {
   @ApiProperty({ example: false })
   isKycVerified: boolean;
 
+  @ApiPropertyOptional({ example: false })
+  localKycBypass?: boolean;
+
   // Profile Picture - NEW
   @ApiPropertyOptional({ example: 'https://s3.amazonaws.com/bucket/users/123/profile.jpg' })
   profilePicture?: string;

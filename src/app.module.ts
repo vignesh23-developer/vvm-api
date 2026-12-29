@@ -47,6 +47,7 @@ import { NewsletterModule } from './modules/newsletter/newsletter.module';
     }),
     LoggerModule.forRoot({
       pinoHttp: {
+        autoLogging: false,
         level: process.env.NODE_ENV === 'test' ? 'silent' : 'info',
         transport:
           process.env.NODE_ENV === 'development'

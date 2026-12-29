@@ -55,12 +55,13 @@ export class SmsService {
       ? phoneNumber.map((p) => formatPhoneNumber(p)).join(',')
       : formatPhoneNumber(phoneNumber);
 
-    // Development/disabled mode - just log
     if (!this.isEnabled) {
-      this.logger.debug(
-        `📱 [SMS] Template: ${templateId} | To: ${numbers} | Vars: ${variables.join('|')}`,
-      );
-      return { success: true, requestId: `dev-${Date.now()}` };
+      this.logger.error('Fast2SMS is not configured - cannot send SMS');
+      return {
+        success: false,
+        error: 'SMS provider is not configured',
+        errorCode: 'NOT_CONFIGURED',
+      };
     }
 
     // Build payload
@@ -85,7 +86,7 @@ export class SmsService {
 
       const result: Fast2SmsResponse = await response.json();
 
-      if (!result.return) {
+      if (!response.ok || !result.return) {
         const errorMsg = Array.isArray(result.message)
           ? result.message.join(', ')
           : String(result.message);

@@ -1,8 +1,10 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   InternalServerErrorException
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { randomInt, timingSafeEqual } from 'crypto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan, MoreThan, MoreThanOrEqual } from 'typeorm';
@@ -19,6 +21,7 @@ export class OtpService {
   private readonly OTP_EXPIRY_MINUTES = 10;
   private readonly MAX_ATTEMPTS = 5;
   private readonly RATE_LIMIT_MINUTES = 2; // Minimum time between OTP requests
+  private readonly LOCAL_DEV_TEST_OTP = '123456';
 
   constructor(
     @InjectRepository(Otp)
@@ -26,7 +29,8 @@ export class OtpService {
     private readonly smsOtpService: SmsOtpService,
     private readonly emailOtpService: EmailOtpService,
     private readonly whatsAppOtpService: WhatsAppOtpService,
-    private readonly customOtpService: CustomOtpService
+    private readonly customOtpService: CustomOtpService,
+    @Optional() private readonly configService?: ConfigService
   ) {}
 
   async generateAndSendOtp(
@@ -45,8 +49,14 @@ export class OtpService {
       // Invalidate any existing OTPs for this phone number and purpose
       await this.invalidateExistingOtps(phoneNumber, purpose);
 
+      const useLocalBypass =
+        purpose === OtpPurpose.REGISTRATION &&
+        this.isLocalRegistrationOtpBypassEnabled();
+
       // Generate 6-digit OTP
-      const code = this.generateOtpCode();
+      const code = useLocalBypass
+        ? this.LOCAL_DEV_TEST_OTP
+        : this.generateOtpCode();
 
       // Calculate expiry time
       const expiresAt = new Date();
@@ -69,8 +79,10 @@ export class OtpService {
 
       await this.otpRepository.save(otp);
 
-      // Send across all requested channels
-      await this.sendOtp(phoneNumber, email, code, purpose, normalizedTypes);
+      if (!useLocalBypass) {
+        // Send across all requested channels
+        await this.sendOtp(phoneNumber, email, code, purpose, normalizedTypes);
+      }
 
       return {
         message: `OTP sent successfully to ${phoneNumber}. Valid for ${this.OTP_EXPIRY_MINUTES} minutes.`
@@ -90,6 +102,14 @@ export class OtpService {
     ipAddress?: string
   ): Promise<{ isValid: boolean; userId?: string }> {
     try {
+      if (
+        purpose === OtpPurpose.REGISTRATION &&
+        this.isLocalRegistrationOtpBypassEnabled() &&
+        this.codesMatch(this.LOCAL_DEV_TEST_OTP, code)
+      ) {
+        return { isValid: true, userId: '' };
+      }
+
       // Find the most recent valid OTP
       const otp = await this.otpRepository.findOne({
         where: {
@@ -183,6 +203,30 @@ export class OtpService {
     });
 
     return !!otp;
+  }
+
+  private isLocalRegistrationOtpBypassEnabled(): boolean {
+    if (!this.configService) {
+      return false;
+    }
+
+    const nodeEnv = (this.configService.get<string>('NODE_ENV') ?? '').trim();
+    const bypassFlag = String(
+      this.configService.get<string | boolean>('LOCAL_OTP_BYPASS') ?? ''
+    )
+      .trim()
+      .toLowerCase();
+    const dbHost = (this.configService.get<string>('DB_HOST') ?? '')
+      .trim()
+      .toLowerCase();
+    const dbName = (this.configService.get<string>('DB_NAME') ?? '').trim();
+
+    return (
+      nodeEnv === 'development' &&
+      bypassFlag === 'true' &&
+      (dbHost === 'localhost' || dbHost === '127.0.0.1') &&
+      dbName === 'vvm_dev'
+    );
   }
 
   private generateOtpCode(): string {

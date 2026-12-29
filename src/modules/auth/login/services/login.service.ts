@@ -4,8 +4,11 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
   UnauthorizedException
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { isLocalKycBypassEnabled } from '../../../kyc/kyc/utils/local-kyc-bypass';
 import { randomUUID } from 'crypto';
 import { hasRole } from '../../../../common/security/access';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -43,7 +46,8 @@ export class LoginService {
     private otpService: OtpService,
     private jwtAuth: JwtAuthService,
     private deviceSessionService: DeviceSessionService,
-    private googleOAuthService: GoogleOAuthService
+    private googleOAuthService: GoogleOAuthService,
+    @Optional() private readonly configService?: ConfigService
   ) {}
 
   async login(
@@ -511,6 +515,9 @@ export class LoginService {
     dto.isEmailVerified = user.isEmailVerified ?? false;
     dto.isPhoneVerified = user.isPhoneVerified ?? false;
     dto.isKycVerified = user.isKycVerified ?? false;
+    if (isLocalKycBypassEnabled(this.configService)) {
+      dto.localKycBypass = true;
+    }
 
     // ✅ Profile Picture
     dto.profilePicture = user.profilePicture || '';

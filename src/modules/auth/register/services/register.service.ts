@@ -7,6 +7,7 @@ import { ProfileService } from '../../../users/profile/services/profile.service'
 import { JwtAuthService } from '../../services/jwt-auth.service';
 import { User } from '../../../users/entities/user.entity';
 import { OtpPurpose } from '../../../shared/enums/otp-purpose.enum';
+import { OtpType } from '../../../shared/enums/otp-type.enum';
 import { OtpService } from '../../../shared/services/otp/otp.service';
 import { SendRegistrationOtpDto } from '../dto/send-registration-otp.dto';
 import { RegisterDto, RegisterResponseDto } from '../dto';
@@ -28,7 +29,7 @@ export class RegisterService {
     userAgent?: string
   ): Promise<{ message: string }> {
     try {
-      const { phoneNumber } = sendOtpDto;
+      const { phoneNumber, otpTypes } = sendOtpDto;
 
       // Check if phone number already exists
       const existingUser = await this.usersService.findByPhoneNumber(phoneNumber);
@@ -41,7 +42,7 @@ export class RegisterService {
         phoneNumber,
         null,
         OtpPurpose.REGISTRATION,
-        undefined,
+        otpTypes ?? [OtpType.WHATSAPP_OTP],
         undefined,
         ipAddress,
         userAgent

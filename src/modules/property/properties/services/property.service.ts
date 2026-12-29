@@ -400,6 +400,9 @@ export class PropertyService {
     categoryId: string,
   ): Promise<T> {
     const categoryName = await this.resolveCategoryName(categoryId);
+    if (categoryId && !categoryName) {
+      throw new BadRequestException('Invalid property category ID');
+    }
     const isLayout = isLayoutCategoryName(categoryName);
     const payload = dto as any;
 

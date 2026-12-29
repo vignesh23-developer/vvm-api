@@ -40,6 +40,7 @@ import {
 } from '../../../notification/services/notification.service';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { WalletTransactionsService } from '../../../payment/wallet-transactions/services/wallet-transactions.service';
+import { isLocalKycBypassEnabled } from '../utils/local-kyc-bypass';
 
 interface SurepassInitResponse {
   data: {
@@ -303,6 +304,17 @@ export class KycService {
       throw new NotFoundException('User not found');
     }
 
+    if (isLocalKycBypassEnabled(this.config)) {
+      return {
+        success: true,
+        verificationId: 'local-kyc-bypass',
+        verificationUrl: dto.redirectUrl || '',
+        expiresInSeconds: 0,
+        message:
+          'Local development KYC bypass active; external Surepass call skipped.'
+      };
+    }
+
     if (
       entityType === KycEntityType.USER &&
       verificationType === VerificationType.AADHAAR &&
@@ -437,6 +449,15 @@ export class KycService {
     userId: string,
     dto: CompleteKycDto
   ): Promise<CompleteKycResponseDto> {
+    if (isLocalKycBypassEnabled(this.config)) {
+      return {
+        success: true,
+        message:
+          'Local development KYC bypass active; external Surepass verification skipped.',
+        verificationId: 'local-kyc-bypass'
+      };
+    }
+
     // Find the verification record
     const kyc = await this.kycRepo.findOne({
       where: {
@@ -552,7 +573,8 @@ export class KycService {
       isVerified: user.isKycVerified || false,
       verifiedAt: user.kycVerifiedAt,
       aadhaarMasked: user.aadhaarNumberMasked,
-      latestAttempt: latestKyc ? this.toResponseDto(latestKyc) : undefined
+      latestAttempt: latestKyc ? this.toResponseDto(latestKyc) : undefined,
+      ...(isLocalKycBypassEnabled(this.config) ? { localKycBypass: true } : {})
     };
   }
 
