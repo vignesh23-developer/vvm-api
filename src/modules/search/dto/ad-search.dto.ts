@@ -22,8 +22,6 @@ export enum AdStatus {
 
 export enum AdSortBy {
   RELEVANCE = 'relevance',
-  PRICE_LOW = 'price_asc',
-  PRICE_HIGH = 'price_desc',
   NEWEST = 'newest',
   OLDEST = 'oldest',
   POPULAR = 'popular',
@@ -99,20 +97,6 @@ export class AdSearchDto {
   @IsOptional()
   @IsString()
   postal_code?: string;
-
-  // ==================== PRICE FILTERS ====================
-  @ApiPropertyOptional({ description: 'Minimum price' })
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  price_min?: number;
-
-  @ApiPropertyOptional({ description: 'Maximum price' })
-  @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  price_max?: number;
 
   // ==================== GEO FILTERS ====================
   @ApiPropertyOptional({ description: 'Latitude for radius search' })

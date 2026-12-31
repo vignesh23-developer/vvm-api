@@ -303,6 +303,22 @@ export const propertiesIndexConfig: IndexConfig = {
       location: { type: 'geo_point' },
 
       // Contact
+      // Company Details
+      company_name: {
+        type: 'text',
+        fields: {
+          keyword: { type: 'keyword' },
+        },
+      },
+      gst_number: { type: 'keyword' },
+      other_category: {
+        type: 'text',
+        fields: {
+          keyword: { type: 'keyword' },
+        },
+      },
+
+      // Contact
       contact_name: { type: 'text' },
       contact_phone: { type: 'keyword' },
       contact_email: { type: 'keyword' },
@@ -446,11 +462,8 @@ export const adsIndexConfig: IndexConfig = {
       category_parent_id: { type: 'keyword' },
       category_parent_name: { type: 'keyword' },
 
-      // Price
-      price: { type: 'float' },
-      price_unit: { type: 'keyword' },
+      // Negotiation
       is_negotiable: { type: 'boolean' },
-
       // Status
       status: { type: 'keyword' },
       approval_status: { type: 'keyword' },

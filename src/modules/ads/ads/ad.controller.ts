@@ -72,8 +72,6 @@ export class AdController {
           description:
             'Brand new iPhone 14 Pro Max in excellent condition. 256GB storage, Deep Purple color. Includes original box, charger, and unused earphones. Never dropped, screen protector applied since day one.',
           category_id: '550e8400-e29b-41d4-a716-446655440000',
-          price: 999.99,
-          price_unit: 'USD',
           is_negotiable: true,
           status: 'AVAILABLE',
           address_line: '123 Main Street, Apt 4B',
@@ -104,8 +102,6 @@ export class AdController {
           description:
             'Latest MacBook Pro with M2 chip. Perfect for professionals. Boosted listing for maximum visibility.',
           category_id: '550e8400-e29b-41d4-a716-446655440000',
-          price: 1899.99,
-          price_unit: 'USD',
           is_negotiable: false,
           status: 'AVAILABLE',
           city: 'San Francisco',
@@ -134,8 +130,6 @@ export class AdController {
           description:
             'Mountain bike in good condition. Perfect for weekend rides.',
           category_id: '550e8400-e29b-41d4-a716-446655440001',
-          price: 150.0,
-          price_unit: 'USD',
           city: 'Austin',
           district: 'Downtown',
           state: 'Texas',
@@ -432,18 +426,10 @@ export class AdController {
       'basic-update': {
         summary: 'Update basic ad information',
         value: {
-          title: 'Updated iPhone 14 Pro Max - Price Reduced!',
-          description: 'Updated description with price reduction details',
-          price: 899.99,
+          title: 'Updated iPhone 14 Pro Max',
+          description: 'Updated description',
           status: 'AVAILABLE',
           is_published: true
-        }
-      },
-      'price-update': {
-        summary: 'Update only price',
-        value: {
-          price: 799.99,
-          is_negotiable: true
         }
       },
       'status-update': {

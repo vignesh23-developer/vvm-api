@@ -558,14 +558,6 @@ export class AdSearchService {
       filter.push({ term: { postal_code: dto.postal_code } });
     }
 
-    // Price range
-    if (dto.price_min !== undefined || dto.price_max !== undefined) {
-      const range: any = {};
-      if (dto.price_min !== undefined) range.gte = dto.price_min;
-      if (dto.price_max !== undefined) range.lte = dto.price_max;
-      filter.push({ range: { price: range } });
-    }
-
     // Geo filter
     if (dto.lat !== undefined && dto.lon !== undefined) {
       filter.push({
@@ -620,12 +612,6 @@ export class AdSearchService {
 
     let userSort: any[];
     switch (sortBy) {
-      case AdSortBy.PRICE_LOW:
-        userSort = [{ price: { order: 'asc' as const } }];
-        break;
-      case AdSortBy.PRICE_HIGH:
-        userSort = [{ price: { order: 'desc' as const } }];
-        break;
       case AdSortBy.OLDEST:
         userSort = [{ created_at: { order: 'asc' as const } }];
         break;
@@ -674,9 +660,6 @@ export class AdSearchService {
           },
         },
       },
-      price_stats: {
-        stats: { field: 'price' },
-      },
     };
   }
 
@@ -702,9 +685,6 @@ export class AdSearchService {
         parent_name: source.category.parent_name || null,
         icon: source.category.icon || null,
       } : null,
-
-      price: source.price?.toString() || '0',
-      price_unit: source.price_unit || null,
       is_negotiable: source.is_negotiable || false,
       status: source.status,
       door_number: source.door_number,
@@ -778,11 +758,6 @@ export class AdSearchService {
       cities: transformBuckets(aggs.cities?.buckets),
       states: transformBuckets(aggs.states?.buckets),
       categories: transformCategoryBuckets(aggs.categories?.buckets),
-      price: aggs.price_stats ? {
-        min: aggs.price_stats.min || 0,
-        max: aggs.price_stats.max || 0,
-        avg: Math.round(aggs.price_stats.avg || 0),
-      } : null,
     };
   }
 

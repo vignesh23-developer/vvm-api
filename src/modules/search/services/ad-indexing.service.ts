@@ -219,9 +219,6 @@ export class AdIndexingService {
       category_name: ad.category?.name || null,
       category_parent_id: ad.category?.parent_id || null,
       category_parent_name: ad.category?.parent?.name || null,
-
-      price: parseFloat(ad.price?.toString() || '0'),
-      price_unit: ad.price_unit,
       is_negotiable: ad.is_negotiable || false,
 
       status: ad.status,
@@ -246,6 +243,10 @@ export class AdIndexingService {
       contact_phone: ad.contact_phone,
       contact_email: ad.contact_email,
 
+      company_name: ad.company_name || null,
+      gst_number: ad.gst_number || null,
+      other_category: ad.other_category || null,
+      
       owner_id: ad.owner_id,
 
       is_boosted: ad.is_boosted || false,
