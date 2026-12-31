@@ -1,11 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { SubscriptionItemService } from './services/subscription-item.service';
 import { CreateSubscriptionItemDto, UpdateSubscriptionItemDto } from './dto/subscription-item.dto';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('subscription-items')
 @Controller('subscription-items')
@@ -34,9 +30,6 @@ export class SubscriptionItemController {
     return this.service.findOne(Number(id));
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Post()
   @ApiOperation({ summary: 'Create subscription item' })
   @ApiBody({
@@ -63,9 +56,6 @@ export class SubscriptionItemController {
     return this.service.create(dto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Put(':id')
   @ApiOperation({ summary: 'Update subscription item' })
   @ApiParam({ name: 'id', example: 1 })
@@ -73,9 +63,6 @@ export class SubscriptionItemController {
     return this.service.update(Number(id), dto);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Delete(':id')
   @ApiOperation({ summary: 'Delete subscription item' })
   @ApiParam({ name: 'id', example: 1 })

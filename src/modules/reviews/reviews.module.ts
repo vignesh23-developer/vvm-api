@@ -4,7 +4,7 @@ import { Review } from './entities/review.entity';
 import { User } from '../users/entities/user.entity';
 import { ReviewService } from './services/review.service';
 import { ReviewController } from './review.controller';
-import { AuthModule } from '../auth/auth.module';
+import { AuthModule } from '../auth';
 
 const services = [ReviewService];
 

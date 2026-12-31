@@ -104,7 +104,7 @@ export class PropertySearchController {
     description: 'Property UUID'
   })
   async findOne(@Param('id') id: string) {
-    return this.propService.findVisible(id);
+    return this.propService.findOne(id);
   }
 
   @Get('suggestions')

@@ -14,10 +14,6 @@ import { NotificationEntityType } from '../../../notification/enums/notification
 import { User } from '../../../users/entities/user.entity';
 import { UserWalletsService } from '../../../payment/user-wallets/services/user-wallets.service';
 import { WalletTransactionsService } from '../../../payment/wallet-transactions/services/wallet-transactions.service';
-import {
-  assertOwnerOrAdmin,
-  RequestUser
-} from '../../../../common/security/access';
 
 @Injectable()
 export class PropertyApprovalService {
@@ -57,12 +53,11 @@ export class PropertyApprovalService {
     return row;
   }
 
-  async getByPropertyId(propertyId: string, user: RequestUser) {
+  async getByPropertyId(propertyId: string) {
     const property = await this.propertyRepo.findOne({
       where: { id: propertyId }
     });
     if (!property) throw new NotFoundException('Property not found');
-    assertOwnerOrAdmin(user, property.owner_id);
 
     const approvals = await this.approvalRepo.findOne({
       where: { property_id: propertyId },
@@ -148,7 +143,6 @@ export class PropertyApprovalService {
       approval_status: 'APPROVED',
       approved_at: new Date(),
       is_published: true,
-      published_at: new Date(),
       is_verified: true
     });
 
@@ -364,17 +358,14 @@ export class PropertyApprovalService {
       if (!wallet) {
         await this.userWalletService.create({ user_id: property.owner_id });
         this.logger.log(`User wallet created for user ${property.owner_id}`);
-        
         wallet = await this.userWalletService.findOneByUserId(property.owner_id);
       }
 
-      // Update wallet balance and get updated wallet (incrementBalance handles the addition)
       const updatedWallet = await this.userWalletService.incrementBalance(
         property.owner_id,
         this.propertyRewardCashback
       );
 
-      // Get the actual balance after increment (incrementBalance already did the calculation)
       const balanceAfter = Number(updatedWallet.balance) || 0;
 
       await this.walletTransactionsService.createCredit({
@@ -391,6 +382,10 @@ export class PropertyApprovalService {
         `Property cashback ₹${this.propertyRewardCashback} credited to user ${property.owner_id}. New balance: ₹${balanceAfter}`
       );
     } catch (error) {
+      console.error('[Property Cashback] ERROR - Property ID:', property.id);
+      console.error('[Property Cashback] ERROR - Error details:', error);
+      console.error('[Property Cashback] ERROR - Error stack:', error?.stack);
+      
       this.logger.error(
         `Failed to credit property cashback for user ${property.owner_id}`,
         error

@@ -5,18 +5,13 @@ import {
   Patch,
   Param,
   Body,
-  Query,
-  UseGuards
+  Query
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { PropertyCategoriesService } from './services/property-categories.service';
 import { CreatePropertyCategoryDto } from './dto/create-property-category.dto';
 import { UpdatePropertyCategoryDto } from './dto/update-property-category.dto';
 import { PropertyCategoryResponseDto } from './dto/property-category-response.dto';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Property Categories')
 @Controller('master/property-categories')
@@ -125,9 +120,6 @@ export class PropertyCategoriesController {
       updatedAt: '2024-01-01T00:00:00.000Z'
     }
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Post()
   create(@Body() dto: CreatePropertyCategoryDto) {
     return this.service.create(dto);
@@ -140,9 +132,6 @@ export class PropertyCategoriesController {
     type: PropertyCategoryResponseDto
   })
   @ApiResponse({ status: 404, description: 'Not Found' })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdatePropertyCategoryDto) {
     return this.service.update(id, dto);
@@ -155,9 +144,6 @@ export class PropertyCategoriesController {
     description: 'Updated category',
     type: PropertyCategoryResponseDto
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Patch(':id/status')
   updateStatus(@Param('id') id: string, @Query('isActive') isActive: string) {
     return this.service.updateStatus(id, isActive === 'true');

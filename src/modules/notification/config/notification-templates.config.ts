@@ -203,8 +203,8 @@ export const ENQUIRY_TEMPLATES: Record<string, NotificationTemplateConfig> = {
       NotificationChannel.SMS,
       NotificationChannel.WHATSAPP,
     ],
-    variables: ['buyer_name', 'buyer_phone', 'buyer_email', 'property_title', 'property_id', 'message', 'enquiry_id', 'enquiry_url'],
-    actionUrl: '/leads/{{enquiry_id}}',
+    variables: ['enquiry_type', 'buyer_name', 'buyer_phone', 'buyer_email', 'property_title', 'property_id', 'message', 'enquiry_id', 'enquiry_url', 'created_at'],
+    actionUrl: '/admin/dashboard/property-enquiry?enquiryId={{enquiry_id}}',
     requiresPaid: false,
   },
 

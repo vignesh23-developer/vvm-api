@@ -249,6 +249,7 @@ describe('OTP Channel Delivery', () => {
       const repo = {
         findOne: jest.fn<any>().mockResolvedValue(null),
         update: jest.fn<any>().mockResolvedValue({ affected: 1 }),
+        increment: jest.fn<any>().mockResolvedValue({ affected: 1 }),
         create: jest.fn<any>((data: unknown) => data),
         save: jest.fn<any>().mockResolvedValue({ id: 'otp-1' }),
         createQueryBuilder: jest.fn<any>().mockReturnValue(queryBuilder),

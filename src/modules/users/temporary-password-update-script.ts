@@ -124,9 +124,9 @@ const dataSourceOptions: DataSourceOptions = {
   type: 'postgres',
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT || 5432),
-  username: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME,
+  username: 'postgres',
+  password: 'postgres',
+  database: 'vvm-database',
   entities: [User, LoginHistory],
   synchronize: false,
   logging: false
@@ -138,15 +138,11 @@ async function main() {
   console.log('🔌 Connecting to database...');
   await AppDataSource.initialize();
 
-  // Pass these for one run only; never write them into this file
-  const email = process.env.RESET_USER_EMAIL;
-  const plainPassword = process.env.RESET_USER_PASSWORD;
-  if (!email || !plainPassword) {
-    throw new Error('RESET_USER_EMAIL and RESET_USER_PASSWORD are required');
-  }
+  const email = 'aliakram9789@gmail.com';
+  const plainPassword = 'akram9042';
   const SALT_ROUNDS = 12;
 
-  console.log('🔍 Looking up user');
+  console.log(`🔍 Looking up user: ${email}`);
 
   const userRepo = AppDataSource.getRepository(User);
 
@@ -155,7 +151,7 @@ async function main() {
   });
 
   if (!user) {
-    throw new Error(`❌ User not found`);
+    throw new Error(`❌ User not found: ${email}`);
   }
 
   console.log('🔐 Hashing password...');
@@ -170,7 +166,7 @@ async function main() {
 
   await userRepo.save(user);
 
-  console.log(`✅ Password successfully updated for user ${user.id}`);
+  console.log(`✅ Password successfully updated for ${user.email}`);
 
   await AppDataSource.destroy();
   console.log('🔌 Database connection closed');

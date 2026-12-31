@@ -1,12 +1,8 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { PropertyCategoryFeatureMappingsService } from './services/property-category-feature-mappings.service';
 import { PropertyMappingBatchRequestDto } from './dto/property-mapping-batch-request.dto';
 import { PropertyMappingBatchResponseDto } from './dto/property-mapping-batch-response.dto';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { ApiBearerAuth } from '@nestjs/swagger';
 
 @ApiTags('Property Category Feature Mappings')
 @Controller('master/property-mapping')
@@ -152,9 +148,6 @@ export class PropertyCategoryFeatureMappingsController {
     description: 'Applied mappings snapshot',
     type: PropertyMappingBatchResponseDto,
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Post('apply')
   applyMappings(@Body() dto: PropertyMappingBatchRequestDto): Promise<PropertyMappingBatchResponseDto> {
     return this.service.applyBatch(dto);
@@ -169,9 +162,6 @@ export class PropertyCategoryFeatureMappingsController {
     description: 'Updated mappings snapshot',
     type: PropertyMappingBatchResponseDto,
   })
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
-  @ApiBearerAuth('JWT-auth')
   @Patch('apply')
   updateMappings(@Body() dto: PropertyMappingBatchRequestDto): Promise<PropertyMappingBatchResponseDto> {
     return this.service.applyBatch(dto);

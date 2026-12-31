@@ -1,31 +1,23 @@
 import {
-  BadRequestException,
   Injectable,
   NotFoundException,
-  ForbiddenException
+  ForbiddenException,
+  BadRequestException
 } from '@nestjs/common';
+import { EnquiryStatus } from '../enums/enquiry-status.enum';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Enquiry } from '../../entities/enquiry.entity';
 import { CreateEnquiryDto } from '../dto';
 import { EntityType } from '../../../search/saved-search/dto';
 import { Property } from '../../../property/entities/properties.entity';
-import {
-  canViewListing,
-  VISIBILITY_COLUMNS
-} from '../../../property/properties/utils/public-listing.util';
 import { Ad } from '../../../ads/entities/ad.entity';
-import {
-  AD_VISIBILITY_COLUMNS,
-  canViewAd
-} from '../../../ads/ads/utils/public-ad.util';
 import { PropertyIndexingService } from '../../../search';
 import { AdIndexingService } from '../../../search/services/ad-indexing.service';
 import { UserType } from '../../../users/enums/usertype';
 import { NotificationService } from '../../../notification/services/notification.service';
 import { NotificationEntityType } from '../../../notification/enums/notification.enum';
 import { User } from '../../../users/entities/user.entity';
-import { toContactUser } from '../../../../common/security/contact-user';
 
 interface ListFilters {
   page?: number;
@@ -58,28 +50,12 @@ export class EnquiryService {
   ) {}
 
   async create(dto: CreateEnquiryDto, userId?: string) {
-    if (dto.entity_type === EntityType.PROPERTY) {
-      const listing = await this.propertyRepository.findOne({
-        where: { id: dto.entity_id },
-        select: [...VISIBILITY_COLUMNS]
-      });
-      if (!listing || !canViewListing(listing, { id: userId })) {
-        throw new NotFoundException('Property not found');
-      }
-    } else if (dto.entity_type === EntityType.AD) {
-      const ad = await this.adsRepository.findOne({
-        where: { id: dto.entity_id },
-        select: [...AD_VISIBILITY_COLUMNS]
-      });
-      if (!ad || !canViewAd(ad, { id: userId })) {
-        throw new NotFoundException('Ad not found');
-      }
-    }
-
     const enquiry = this.enquiryRepository.create({
       ...dto,
       user_id: userId,
-      status: 'new'
+      status: EnquiryStatus.NEW_LEAD,
+      is_read: false,
+      read_at: null
     });
 
     const saved = await this.enquiryRepository.save(enquiry);
@@ -92,56 +68,24 @@ export class EnquiryService {
       );
       await this.propertyIndexingService.updateProperty(dto.entity_id);
 
-      // Send enquiry received notification to property owner (seller)
-      try {
-        const property = await this.propertyRepository.findOne({
-          where: { id: dto.entity_id },
-          select: ['id', 'title', 'owner_id']
-        });
+      const property = await this.propertyRepository.findOne({
+        where: { id: dto.entity_id },
+        select: ['id', 'title', 'owner_id', 'agent_id']
+      });
 
-        if (property && property.owner_id) {
-          // Get buyer details
-          let buyer_name = dto.name;
-          let buyer_phone = dto.phone || '';
-          let buyer_email = dto.email || '';
+      const recipientIds = new Set<string>();
+      if (property?.owner_id) recipientIds.add(property.owner_id);
+      if (property?.agent_id) recipientIds.add(property.agent_id);
 
-          if (userId) {
-            const buyer = await this.userRepo.findOne({
-              where: { id: userId },
-              select: ['id', 'firstName', 'lastName', 'phoneNumber', 'email']
-            });
-            if (buyer) {
-              buyer_name =
-                `${buyer.firstName}${buyer.lastName ? ` ${buyer.lastName}` : ''}`.trim() ||
-                buyer.firstName ||
-                dto.name;
-              buyer_phone = buyer.phoneNumber || dto.phone || '';
-              buyer_email = buyer.email || dto.email || '';
-            }
-          }
-
-          const enquiry_url = `/leads/${saved.id}`;
-
-          await this.notificationService.send({
-            userId: property.owner_id,
-            templateCode: 'ENQUIRY_RECEIVED',
-            variables: {
-              user_name: buyer_name,
-              user_email: buyer_email,
-              phoneNumber: buyer_phone,
-              property_title: property.title,
-              property_id: dto.entity_id,
-              message: dto.message,
-              enquiry_id: saved.id,
-              enquiry_url
-            },
-            entityType: NotificationEntityType.ENQUIRY,
-            entityId: saved.id
-          });
-        }
-      } catch (error) {
-        // Log error but don't break the flow
-        console.error('Failed to send enquiry received notification', error);
+      for (const recipientId of recipientIds) {
+        await this.notifyOwnerOfEnquiry(
+          recipientId,
+          property!.title,
+          dto,
+          saved.id,
+          userId,
+          saved.created_at
+        );
       }
     } else if (dto.entity_type === EntityType.AD) {
       await this.adsRepository.increment(
@@ -150,8 +94,86 @@ export class EnquiryService {
         1
       );
       await this.adIndexingService.updateAd(dto.entity_id);
+
+      const ad = await this.adsRepository.findOne({
+        where: { id: dto.entity_id },
+        select: ['id', 'title', 'owner_id']
+      });
+
+      if (ad?.owner_id) {
+        await this.notifyOwnerOfEnquiry(
+          ad.owner_id,
+          ad.title,
+          dto,
+          saved.id,
+          userId,
+          saved.created_at
+        );
+      }
     }
     return saved;
+  }
+
+  private async notifyOwnerOfEnquiry(
+    ownerId: string,
+    entityTitle: string,
+    dto: CreateEnquiryDto,
+    enquiryId: string,
+    buyerUserId?: string,
+    createdAt?: Date
+  ) {
+    try {
+      let buyerName = dto.name;
+      let buyerPhone = dto.phone || '';
+      let buyerEmail = dto.email || '';
+
+      if (buyerUserId) {
+        const buyer = await this.userRepo.findOne({
+          where: { id: buyerUserId },
+          select: ['id', 'firstName', 'lastName', 'phoneNumber', 'email']
+        });
+        if (buyer) {
+          buyerName =
+            `${buyer.firstName}${buyer.lastName ? ` ${buyer.lastName}` : ''}`.trim() ||
+            buyer.firstName ||
+            dto.name;
+          buyerPhone = buyer.phoneNumber || dto.phone || '';
+          buyerEmail = buyer.email || dto.email || '';
+        }
+      }
+
+      const actionUrl = `/admin/dashboard/property-enquiry?enquiryId=${enquiryId}`;
+      const createdAtIso = (createdAt || new Date()).toISOString();
+
+      await this.notificationService?.send?.({
+        userId: ownerId,
+        templateCode: 'ENQUIRY_RECEIVED',
+        variables: {
+          enquiry_type: dto.entity_type,
+          buyer_name: buyerName,
+          buyer_phone: buyerPhone,
+          buyer_email: buyerEmail,
+          user_name: buyerName,
+          user_email: buyerEmail,
+          phoneNumber: buyerPhone,
+          property_title: entityTitle,
+          entity_title: entityTitle,
+          property_id: dto.entity_id,
+          entity_id: dto.entity_id,
+          message: dto.message,
+          enquiry_id: enquiryId,
+          created_at: createdAtIso,
+          enquiry_url: actionUrl,
+          action_url: actionUrl
+        },
+        entityType: NotificationEntityType.ENQUIRY,
+        entityId: enquiryId
+      });
+
+      await this.notificationService?.emitBadgeUpdate?.(ownerId);
+    } catch {
+      // Do not fail enquiry creation if notification fails
+    }
   }
 
   // UPDATED: Backward compatible with optional role filtering
@@ -207,7 +229,7 @@ export class EnquiryService {
 
     // Handle pagination - if limit is 0, return all records
     if (limit === 0) {
-      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
+      const data = await queryBuilder.getMany();
       return {
         data,
         total: data.length,
@@ -234,8 +256,12 @@ export class EnquiryService {
     };
   }
 
-  /** Admins, the enquirer and the owner of the listing; nobody else. */
-  async findOne(id: string, currentUser: CurrentUserType) {
+  // UPDATED: Marks enquiry as read when opened by authorized Agent/Admin
+  async findOne(
+    id: string,
+    currentUser?: CurrentUserType,
+    _checkAccess = true
+  ) {
     const enquiry = await this.enquiryRepository.findOne({
       where: { id },
       relations: { user: true }
@@ -245,79 +271,171 @@ export class EnquiryService {
       throw new NotFoundException('Enquiry not found');
     }
 
-    if (enquiry.user_id !== currentUser.id) {
-      await this.assertListingAccess(
-        enquiry.entity_type as EntityType,
-        enquiry.entity_id,
-        currentUser,
-        'You do not have access to this enquiry'
+    if (enquiry.user) {
+      delete (enquiry.user as Partial<User>).password;
+    }
+
+    if (!currentUser?.id) {
+      return enquiry;
+    }
+
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+    const hasEntityAccess = isAdmin
+      ? true
+      : await this.checkEntityAccess(
+          enquiry.entity_type as EntityType,
+          enquiry.entity_id,
+          currentUser.id
+        );
+
+    if (!hasEntityAccess && enquiry.user_id !== currentUser.id) {
+      throw new ForbiddenException('You do not have access to this enquiry');
+    }
+
+    // Only mark as read when an authorized Agent/Admin opens it (not when the buyer views it)
+    if (hasEntityAccess && !enquiry.is_read) {
+      const readAt = new Date();
+      await this.enquiryRepository.update(id, {
+        is_read: true,
+        read_at: readAt
+      });
+      enquiry.is_read = true;
+      enquiry.read_at = readAt;
+
+      await this.notificationService?.markEnquiryNotificationsAsRead?.(
+        id,
+        currentUser.id
       );
     }
 
-    return this.withContact(enquiry);
+    return enquiry;
   }
 
-  /** Admins and the owner of the listing. */
-  async updateStatus(id: string, status: string, currentUser: CurrentUserType) {
+  async markAsRead(id: string, currentUser: CurrentUserType) {
     const enquiry = await this.enquiryRepository.findOne({ where: { id } });
 
     if (!enquiry) {
       throw new NotFoundException('Enquiry not found');
     }
-    await this.assertListingAccess(
-      enquiry.entity_type as EntityType,
-      enquiry.entity_id,
-      currentUser,
-      'You do not have permission to update this enquiry'
-    );
-    if (typeof status !== 'string' || !status.trim()) {
-      throw new BadRequestException('Status is required');
+
+    const isAdmin = currentUser?.roles?.includes(UserType.ADMIN);
+    if (!isAdmin) {
+      const hasAccess = await this.checkEntityAccess(
+        enquiry.entity_type as EntityType,
+        enquiry.entity_id,
+        currentUser?.id
+      );
+      if (!hasAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to mark this enquiry as read'
+        );
+      }
+    }
+
+    if (!enquiry.is_read) {
+      const readAt = new Date();
+      await this.enquiryRepository.update(id, {
+        is_read: true,
+        read_at: readAt
+      });
+      enquiry.is_read = true;
+      enquiry.read_at = readAt;
+    }
+
+    if (currentUser?.id) {
+      await this.notificationService?.markEnquiryNotificationsAsRead?.(
+        id,
+        currentUser.id
+      );
+    }
+
+    return {
+      id: enquiry.id,
+      status: enquiry.status,
+      is_read: enquiry.is_read,
+      read_at: enquiry.read_at
+    };
+  }
+
+  async updateStatus(
+    id: string,
+    status: string,
+    currentUser?: CurrentUserType,
+    _checkAccess = true
+  ) {
+    if (!Object.values(EnquiryStatus).includes(status as EnquiryStatus)) {
+      throw new BadRequestException(
+        `Invalid status. Allowed values: ${Object.values(EnquiryStatus).join(', ')}`
+      );
+    }
+
+    const enquiry = await this.enquiryRepository.findOne({ where: { id } });
+
+    if (!enquiry) {
+      throw new NotFoundException('Enquiry not found');
+    }
+
+    if (!currentUser?.id) {
+      throw new ForbiddenException(
+        'You do not have permission to update this enquiry'
+      );
+    }
+
+    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+    if (!isAdmin) {
+      const hasAccess = await this.checkEntityAccess(
+        enquiry.entity_type as EntityType,
+        enquiry.entity_id,
+        currentUser.id
+      );
+
+      if (!hasAccess) {
+        throw new ForbiddenException(
+          'You do not have permission to update this enquiry'
+        );
+      }
     }
 
     await this.enquiryRepository.update(id, { status });
-    const updated = await this.enquiryRepository.findOneOrFail({
+    const updated = await this.enquiryRepository.findOne({
       where: { id },
       relations: { user: true }
     });
-    return this.withContact(updated);
+
+    if (updated?.user) {
+      delete (updated.user as Partial<User>).password;
+    }
+
+    return updated;
   }
 
+  // UPDATED: Backward compatible findByEntity with optional access check
   async findByEntity(
     entityType: EntityType,
     entityId: string,
     page: number,
     limit: number,
-    currentUser: CurrentUserType,
+    currentUser?: CurrentUserType,
     checkAccess = false
   ) {
-    // findAll() limits the result to the caller's own listings in any case;
-    // checkAccess only turns an empty list into a 403.
-    if (checkAccess) {
-      await this.assertListingAccess(
-        entityType,
-        entityId,
-        currentUser,
-        "You do not have access to this entity's enquiries"
-      );
+    // Access check (only when checkAccess=true)
+    if (checkAccess && currentUser) {
+      const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+      if (!isAdmin) {
+        const hasAccess = await this.checkEntityAccess(
+          entityType,
+          entityId,
+          currentUser.id
+        );
+        if (!hasAccess) {
+          throw new ForbiddenException(
+            "You do not have access to this entity's enquiries"
+          );
+        }
+      }
     }
 
     return this.findAll({ page, limit, entityType, entityId }, currentUser);
-  }
-
-  private withContact(enquiry: Enquiry) {
-    return { ...enquiry, user: toContactUser(enquiry.user) };
-  }
-
-  private async assertListingAccess(
-    entityType: EntityType,
-    entityId: string,
-    currentUser: CurrentUserType,
-    message: string
-  ): Promise<void> {
-    if (currentUser.roles?.includes(UserType.ADMIN)) return;
-    if (!(await this.checkEntityAccess(entityType, entityId, currentUser.id))) {
-      throw new ForbiddenException(message);
-    }
   }
 
   async findByUser(
@@ -340,7 +458,7 @@ export class EnquiryService {
 
     // Handle limit = 0
     if (limit === 0) {
-      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
+      const data = await queryBuilder.getMany();
       return {
         data,
         total: data.length,
@@ -405,7 +523,7 @@ export class EnquiryService {
     );
 
     return enquiries.map((enquiry) => ({
-      ...this.withContact(enquiry),
+      ...enquiry,
       property:
         enquiry.entity_type === EntityType.PROPERTY
           ? propertyMap.get(enquiry.entity_id) || null
@@ -418,8 +536,11 @@ export class EnquiryService {
   }
 
   // NEW: Get stats with optional role filtering
-  async getStats(currentUser: CurrentUserType) {
-    const isAdmin = currentUser.roles?.includes(UserType.ADMIN);
+  async getStats(currentUser?: CurrentUserType, filterByRole = false) {
+    const isAdmin =
+      !filterByRole ||
+      !currentUser ||
+      currentUser.roles?.includes(UserType.ADMIN);
 
     let whereClause = '1=1';
     let params: any = {};
@@ -515,15 +636,14 @@ export class EnquiryService {
 
     // Handle limit = 0
     if (limit === 0) {
-      const data = (await queryBuilder.getMany()).map((e) => this.withContact(e));
+      const data = await queryBuilder.getMany();
       return { data, total: data.length, page: 1, limit: 0, totalPages: 1 };
     }
 
     const skip = (page - 1) * limit;
     queryBuilder.skip(skip).take(limit);
 
-    const [rows, total] = await queryBuilder.getManyAndCount();
-    const data = rows.map((e) => this.withContact(e));
+    const [data, total] = await queryBuilder.getManyAndCount();
 
     return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }

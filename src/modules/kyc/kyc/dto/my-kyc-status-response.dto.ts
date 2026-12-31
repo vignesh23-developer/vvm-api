@@ -13,7 +13,4 @@ export class MyKycStatusResponseDto {
 
   @ApiPropertyOptional()
   latestAttempt?: KycStatusResponseDto;
-
-  @ApiPropertyOptional()
-  localKycBypass?: boolean;
 }

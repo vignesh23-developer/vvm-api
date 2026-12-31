@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { User } from '../users/entities/user.entity';
+import { User } from '../users';
 import { AgentCompanyProfile } from '../users/entities/agent-company-profile.entity';
 import { MasterModule } from '../master';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,13 +22,14 @@ import { PropertyMediaController } from './property-media/property-media.control
 import { PropertyMediaService } from './property-media/services/property-media.service';
 import { S3StorageService } from '../shared/storage/s3-storage.service';
 import { UserInteractionsModule } from '../user-interactions/user-interactions.module';
-import { AuthModule } from '../auth/auth.module';
+import { AuthModule } from '../auth';
 import { SearchModule } from '../search';
 import { PropertyCategory } from '../master/entities/property-category.entity';
 import { EntityView } from '../user-interactions/entities/entity-view.entity';
 import { Enquiry } from '../user-interactions/entities/enquiry.entity';
 import { NotificationModule } from '../notification/notification.module';
 import { PaymentModule } from '../payment/payment.module';
+import { UsersModule } from '../users/users.module';
 
 const services = [
   OptionalJwtAuthGuard,
@@ -47,6 +48,7 @@ const services = [
     UserInteractionsModule,
     NotificationModule,
     PaymentModule,
+    UsersModule,
     TypeOrmModule.forFeature([
       Property,
       PropertyCategory,

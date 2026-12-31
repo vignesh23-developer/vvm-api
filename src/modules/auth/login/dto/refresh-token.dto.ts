@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum, IsString } from 'class-validator';
-import { DeviceType } from '../../../shared/enums/device-type.enum';
+import { DeviceType } from '../../../shared';
 
 export class RefreshTokenDto {
   @ApiProperty({ description: 'User ID (UUID)' })

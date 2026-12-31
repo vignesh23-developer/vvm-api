@@ -20,8 +20,7 @@ export class User {
   @Column({ nullable: true, unique: true })
   email: string;
 
-  // Not loaded unless a query asks for it explicitly
-  @Column({ nullable: true, select: false })
+  @Column({ nullable: true })
   password?: string;
 
   @Column()
@@ -87,4 +86,13 @@ export class User {
 
   @Column({ type: 'timestamp', nullable: true })
   phoneVerifiedAt?: Date;
+
+  @Column({ type: 'timestamp', nullable: true })
+  deletedAt?: Date;
+
+  @Column({ name: 'trial_started_at', type: 'timestamp', nullable: true })
+  trialStartedAt?: Date;
+
+  @Column({ name: 'trial_expires_at', type: 'timestamp', nullable: true })
+  trialExpiresAt?: Date;
 }

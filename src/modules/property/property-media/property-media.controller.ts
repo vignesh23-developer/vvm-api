@@ -10,7 +10,6 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
-  ApiBearerAuth,
   ApiBody,
   ApiConsumes,
   ApiOperation,
@@ -24,12 +23,6 @@ import { UpdatePropertyMediaDto } from './dto/update-property-media.dto';
 import type { UploadMediaMeta } from './types/upload-media-meta';
 import type { UploadedFile } from './types/uploaded-file';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { OptionalJwtAuthGuard } from '../../auth/guards/optional-jwt-auth.guard';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import {
-  PROPERTY_MEDIA_MAX_BYTES,
-  uploadLimits
-} from '../../../common/security/file-validation';
 import { UpdatePropertyImageDto } from './dto/update-property-image.dto';
 
 @ApiTags('property-media')
@@ -37,21 +30,18 @@ import { UpdatePropertyImageDto } from './dto/update-property-image.dto';
 export class PropertyMediaController {
   constructor(private readonly service: PropertyMediaService) {}
 
-  @Get(':propId')
-  @UseGuards(OptionalJwtAuthGuard)
+  @Get(':propId')  // ← Add this
   @ApiOperation({ summary: 'Get all images for a property' })
   @ApiParam({ name: 'propId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiResponse({
     status: 200,
     description: 'Images retrieved successfully',
   })
-  async getPropertyImages(@Param('propId') propId: string, @CurrentUser() user: any) {
-    return this.service.findByPropertyId(propId, user);
+  async getPropertyImages(@Param('propId') propId: string) {
+    return this.service.findByPropertyId(propId);
   }
 
   @Post(':propertyId')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Add media by URLs (no upload)' })
   @ApiParam({ name: 'propertyId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiBody({
@@ -69,20 +59,16 @@ export class PropertyMediaController {
   })
   async addByUrls(
     @Param('propertyId') propertyId: string,
-    @CurrentUser() user: any,
     @Body() items: PropertyMediaDto[],
   ) {
-    await this.service.assertCanManage(propertyId, user);
     return this.service.addMedia(propertyId, items || []);
   }
 
   @Post(':propertyId/upload')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Upload media files to S3 and attach to property' })
   @ApiParam({ name: 'propertyId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('files', 10, uploadLimits(PROPERTY_MEDIA_MAX_BYTES, 10)))
+  @UseInterceptors(FilesInterceptor('files', 10))
   @ApiBody({
     description: 'Upload one or more files with per-file metadata in items[] aligned by file order',
     schema: {
@@ -136,7 +122,6 @@ export class PropertyMediaController {
   })
   async upload(
     @Param('propertyId') propertyId: string,
-    @CurrentUser() user: any,
     @UploadedFiles() files: UploadedFile[],
     @Body() body: any,
   ) {
@@ -244,39 +229,30 @@ export class PropertyMediaController {
       return out;
     };
 
-    await this.service.assertCanManage(propertyId, user);
     const items = normalizeItems(body, (files || []).length);
 
     return this.service.uploadAndAddMedia(propertyId, files || [], items);
   }
 
   @Patch(':propertyId')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update property media metadata, add or remove' })
   @ApiParam({ name: 'propertyId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiBody({ description: 'Media update payload', type: UpdatePropertyMediaDto })
   async update(
     @Param('propertyId') propertyId: string,
-    @CurrentUser() user: any,
     @Body() changes: UpdatePropertyMediaDto,
   ) {
-    await this.service.assertCanManage(propertyId, user);
     return this.service.updateMedia(propertyId, changes || {});
   }
 
   @Delete(':propertyId/:mediaId')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Remove a media item' })
   @ApiParam({ name: 'propertyId', example: '11111111-1111-1111-1111-111111111111' })
   @ApiParam({ name: 'mediaId', example: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })
   async remove(
     @Param('propertyId') propertyId: string,
-    @CurrentUser() user: any,
     @Param('mediaId') mediaId: string,
   ) {
-    await this.service.assertCanManage(propertyId, user);
     return this.service.removeMediaItem(propertyId, mediaId);
   }
 
@@ -301,10 +277,9 @@ export class PropertyMediaController {
   @ApiResponse({ status: 200, description: 'Image updated successfully' })
   async updateImage(
     @Param('imageId') imageId: string,
-    @CurrentUser() user: any,
     @Body() updateDto: UpdatePropertyImageDto,
   ) {
-    return this.service.updateImage(imageId, updateDto, user);
+    return this.service.updateImage(imageId, updateDto);
   }
 
 }

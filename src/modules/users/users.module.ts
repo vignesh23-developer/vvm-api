@@ -4,7 +4,15 @@ import { ProfileService } from './profile/services/profile.service';
 import { RolesController } from './roles/roles.controller';
 import { RolesService } from './roles/services/roles.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { User, Role } from './entities';
+import { User, Role, AccountDeletionRequest } from './entities';
+import {
+  AgentAccountController,
+  AdminAgentAccountController
+} from './agent-account/agent-account.controller';
+import { AgentAccountService } from './agent-account/services/agent-account.service';
+import { AgentTrialController } from './agent-trial/agent-trial.controller';
+import { AgentTrialService } from './agent-trial/services/agent-trial.service';
+import { AgentTrialFeatureGuard } from './agent-trial/guards/agent-trial-feature.guard';
 import { AgentCompanyProfileController } from './company-profile/agent-company-profile.controller';
 import { AgentCompanyProfileService } from './company-profile/service/agent-company-profile.service';
 import { AgentCompanyProfile } from './entities/agent-company-profile.entity';
@@ -20,7 +28,10 @@ const services = [
   ProfileService,
   RolesService,
   AgentCompanyProfileService,
-  AgentStatsService
+  AgentStatsService,
+  AgentAccountService,
+  AgentTrialService,
+  AgentTrialFeatureGuard
 ];
 
 @Module({
@@ -28,6 +39,7 @@ const services = [
     TypeOrmModule.forFeature([
       User,
       Role,
+      AccountDeletionRequest,
       AgentCompanyProfile,
       Property,
       Enquiry, // Make sure this is included
@@ -40,7 +52,10 @@ const services = [
   controllers: [
     ProfileController,
     RolesController,
-    AgentCompanyProfileController
+    AgentCompanyProfileController,
+    AgentAccountController,
+    AdminAgentAccountController,
+    AgentTrialController
   ],
   providers: services,
   exports: [...services, TypeOrmModule]

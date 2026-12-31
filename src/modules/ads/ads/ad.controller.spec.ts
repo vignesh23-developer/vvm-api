@@ -8,6 +8,8 @@ import { AdImageGenerationService } from './services/ad-image-generation.service
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { UserType } from '../../users/enums/usertype';
+import { AgentTrialService } from '../../users/agent-trial/services/agent-trial.service';
+import { AgentTrialFeatureGuard } from '../../users/agent-trial/guards/agent-trial-feature.guard';
 
 describe('AdController POST /ads RBAC', () => {
   let app: INestApplication;
@@ -27,6 +29,13 @@ describe('AdController POST /ads RBAC', () => {
       controllers: [AdController],
       providers: [
         RolesGuard,
+        AgentTrialFeatureGuard,
+        {
+          provide: AgentTrialService,
+          useValue: {
+            checkFeatureAccess: jest.fn<any>().mockResolvedValue({ allowed: true }),
+          },
+        },
         { provide: AdService, useValue: mockAdService },
         {
           provide: AdImageGenerationService,

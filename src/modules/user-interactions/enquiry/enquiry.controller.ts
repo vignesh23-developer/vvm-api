@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Param,
+  ParseUUIDPipe,
   Query,
   UseGuards,
   Patch
@@ -18,7 +19,8 @@ import {
   ApiResponse
 } from '@nestjs/swagger';
 import { EnquiryService } from './services/enquiry.service';
-import { CreateEnquiryDto } from './dto';
+import { CreateEnquiryDto, UpdateEnquiryStatusDto } from './dto';
+import { EnquiryStatus } from './enums/enquiry-status.enum';
 import { EntityType } from '../../search/saved-search/dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
@@ -63,7 +65,7 @@ export class EnquiryController {
   @ApiQuery({
     name: 'status',
     required: false,
-    enum: ['new', 'read', 'responded', 'closed']
+    enum: EnquiryStatus
   })
   @ApiQuery({
     name: 'filterByRole',
@@ -149,7 +151,7 @@ export class EnquiryController {
   @ApiQuery({
     name: 'status',
     required: false,
-    enum: ['new', 'read', 'responded', 'closed']
+    enum: EnquiryStatus
   })
   @ApiResponse({
     status: 200,
@@ -195,10 +197,9 @@ export class EnquiryController {
   })
   async getStats(
     @CurrentUser() user: any,
-    // Accepted for old clients; the limits now always apply
-    @Query('filterByRole') _filterByRole?: string
+    @Query('filterByRole') filterByRole?: string
   ) {
-    return this.enquiryService.getStats(user);
+    return this.enquiryService.getStats(user, filterByRole === 'true');
   }
 
   @Get('by-entity/:entity_type/:entity_id')
@@ -223,7 +224,7 @@ export class EnquiryController {
     name: 'checkAccess',
     required: false,
     type: Boolean,
-    description: 'Deprecated: access is always checked'
+    description: 'Enable access check (default: false)'
   })
   @ApiResponse({ status: 200, description: 'Enquiries retrieved successfully' })
   async findByEntity(
@@ -255,64 +256,53 @@ export class EnquiryController {
   @ApiOperation({
     summary: 'Get enquiry by ID',
     description:
-      'Get enquiry details. Use checkAccess=true for access validation.'
+      'Get enquiry details. Marks enquiry as read when opened by an authorized Agent or Admin.'
   })
   @ApiParam({ name: 'id', description: 'Enquiry UUID' })
-  @ApiQuery({
-    name: 'checkAccess',
-    required: false,
-    type: Boolean,
-    description: 'Deprecated: access is always checked'
-  })
   @ApiResponse({ status: 200, description: 'Enquiry retrieved successfully' })
+  @ApiResponse({ status: 403, description: 'Forbidden - insufficient access' })
   @ApiResponse({ status: 404, description: 'Enquiry not found' })
   async findOne(
-    @Param('id') id: string,
-    @CurrentUser() user: any,
-    // Accepted for old clients; access is now always checked
-    @Query('checkAccess') _checkAccess?: string
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any
   ) {
-    return this.enquiryService.findOne(id, user);
+    return this.enquiryService.findOne(id, user, true);
+  }
+
+  @Patch(':id/read')
+  @ApiOperation({
+    summary: 'Mark enquiry as read',
+    description:
+      'Marks an enquiry as read by the owning Agent or Admin and updates unread counts.'
+  })
+  @ApiParam({ name: 'id', description: 'Enquiry UUID' })
+  @ApiResponse({ status: 200, description: 'Enquiry marked as read' })
+  @ApiResponse({ status: 403, description: 'Forbidden - insufficient access' })
+  @ApiResponse({ status: 404, description: 'Enquiry not found' })
+  async markAsRead(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: any
+  ) {
+    return this.enquiryService.markAsRead(id, user);
   }
 
   @Patch(':id/status')
   @ApiOperation({
     summary: 'Update enquiry status',
-    description: 'Update status. Use checkAccess=true to validate ownership.'
+    description:
+      'Update enquiry status (NEW_LEAD, ATTEMPT_CALL, FOLLOW_UP, NOT_INTERESTED, OTHER). Requires ownership or Admin role.'
   })
   @ApiParam({ name: 'id', description: 'Enquiry UUID' })
-  @ApiQuery({
-    name: 'checkAccess',
-    required: false,
-    type: Boolean,
-    description: 'Deprecated: access is always checked'
-  })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        status: {
-          type: 'string',
-          enum: ['new', 'read', 'responded', 'closed'],
-          example: 'responded'
-        }
-      },
-      required: ['status']
-    }
-  })
+  @ApiBody({ type: UpdateEnquiryStatusDto })
   @ApiResponse({ status: 200, description: 'Status updated successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid enquiry status' })
+  @ApiResponse({ status: 403, description: 'Forbidden - insufficient access' })
   @ApiResponse({ status: 404, description: 'Enquiry not found' })
   async updateStatus(
-    @Param('id') id: string,
-    @Body('status') status: string,
-    @CurrentUser() user: any,
-    // Accepted for old clients; access is now always checked
-    @Query('checkAccess') _checkAccess?: string
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateEnquiryStatusDto,
+    @CurrentUser() user: any
   ) {
-    return this.enquiryService.updateStatus(
-      id,
-      status,
-      user
-    );
+    return this.enquiryService.updateStatus(id, dto.status, user, true);
   }
 }

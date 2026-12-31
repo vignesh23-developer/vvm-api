@@ -1,7 +1,6 @@
-import { randomInt } from 'crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { PaymentOrder } from '../../entities/payment-orders.entity';
 import { CreatePaymentOrderFromRazorpayDto } from '../dto/payment-orders.dto';
 
@@ -67,7 +66,7 @@ export class PaymentOrdersService {
   private generateOrderNumber(): string {
     const now = new Date();
     const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const randomStr = randomInt(100000).toString().padStart(5, '0');
+    const randomStr = Math.floor(Math.random() * 100000).toString().padStart(5, '0');
     return `VVM-PAY-${dateStr}-${randomStr}`;
   }
 
@@ -137,26 +136,6 @@ export class PaymentOrdersService {
     const updateData: any = { status };
     if (completedAt) updateData.completed_at = completedAt;
     return this.update(id, updateData);
-  }
-
-  /**
-   * Takes the order for fulfilment. The check and the change are one UPDATE,
-   * so of several simultaneous confirmations exactly one gets `true`.
-   */
-  async claimForFulfilment(id: string): Promise<boolean> {
-    const result = await this.paymentOrderRepo.update(
-      { id, status: In(['CREATED', 'FAILED']) },
-      { status: 'PROCESSING' }
-    );
-    return (result.affected ?? 0) === 1;
-  }
-
-  /** Gives a claimed order back after fulfilment failed, so it can be retried. */
-  async releaseClaim(id: string): Promise<void> {
-    await this.paymentOrderRepo.update(
-      { id, status: 'PROCESSING' },
-      { status: 'CREATED' }
-    );
   }
 
   /**

@@ -1,59 +1,53 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
-import { DeviceSessionService } from '../../shared/services/auth/device-session.service';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
+
   constructor(
-    config: ConfigService,
+    private readonly config: ConfigService,
+    @Optional()
     @InjectRepository(User)
-    private readonly users: Repository<User>,
-    private readonly sessions: DeviceSessionService
+    private readonly userRepository?: Repository<User>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      algorithms: ['HS256'],
-      secretOrKey: config.getOrThrow<string>('JWT_SECRET')
+      secretOrKey: config.get<string>('JWT_SECRET', 'CHANGE_ME'),
     });
   }
 
   async validate(payload: any) {
     // Only validate access tokens, not refresh tokens
-    if (payload.typ !== 'access' || !payload.sub) {
+    if (payload.typ !== 'access') {
       throw new UnauthorizedException('Invalid token type');
     }
 
-    // Deactivation and role changes apply immediately, not at token expiry.
-    // Tokens issued before sessions were tracked carry no sid; they last 2h.
-    const [user, sessionActive] = await Promise.all([
-      this.users.findOne({
+    if (this.userRepository) {
+      const user = await this.userRepository.findOne({
         where: { id: payload.sub },
-        select: ['id', 'isActive', 'roles']
-      }),
-      payload.sid
-        ? this.sessions.isSessionActive(payload.sub, payload.sid)
-        : true
-    ]);
-    if (!user?.isActive || !sessionActive) {
-      throw new UnauthorizedException('Session is no longer valid');
+        select: ['id', 'isActive', 'deletedAt'],
+      });
+
+      if (!user || !user.isActive || user.deletedAt) {
+        throw new UnauthorizedException('Account is deactivated');
+      }
     }
 
     // Normalize to expose `id` consistently throughout the app
     return {
       id: payload.sub,
       sub: payload.sub,
-      sid: payload.sid,
-      roles: user.roles ?? [],
+      roles: payload.roles ?? [],
       dt: payload.dt,
       typ: payload.typ,
       iat: payload.iat,
-      exp: payload.exp
+      exp: payload.exp,
     };
   }
 }

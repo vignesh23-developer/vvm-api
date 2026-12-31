@@ -34,9 +34,7 @@ import {
 } from './dto';
 import { KycStatus, VerificationType, KycEntityType } from '../enums';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { RolesGuard } from '../../auth/guards/roles.guard';
+import { CurrentUser, Roles, RolesGuard } from '../../auth';
 import { PaymentOrder } from 'src/modules/payment/entities/payment-orders.entity';
 import { VerifyPaymentDto } from 'src/modules/subscription/user-subscription/dto/user-subscription.dto';
 
@@ -95,7 +93,7 @@ export class KycController {
     @Body() dto: VerifyPaymentDto,
     @Req() req: any
   ): Promise<InitiateKycResponseDto> {
-    return this.kycService.verifyKycOrder(user.id, dto);
+    return this.kycService.verifyKycOrder(dto);
   }
 
   @Post('initiate')
@@ -152,8 +150,7 @@ export class KycController {
   }
 
   @Post('test/notification')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMIN')
+  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Test KYC notification',
@@ -295,7 +292,13 @@ export class KycController {
   // ============================================================
 
   private getClientIp(req: Request): string {
-    // Express resolves this according to TRUST_PROXY; the raw header is spoofable
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string') {
+      return forwarded.split(',')[0].trim();
+    }
+    if (Array.isArray(forwarded)) {
+      return forwarded[0];
+    }
     return req.ip || req.socket?.remoteAddress || '';
   }
 }

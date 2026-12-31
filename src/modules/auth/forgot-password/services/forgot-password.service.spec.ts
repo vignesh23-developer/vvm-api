@@ -8,9 +8,7 @@ describe('ForgotPasswordService', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [ForgotPasswordService],
-    })
-      .useMocker(() => ({}))
-      .compile();
+    }).compile();
 
     service = module.get<ForgotPasswordService>(ForgotPasswordService);
   });

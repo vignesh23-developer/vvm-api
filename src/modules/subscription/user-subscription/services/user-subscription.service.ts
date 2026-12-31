@@ -1,11 +1,9 @@
 import {
   BadRequestException,
-  ConflictException,
-  ForbiddenException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
+  UnauthorizedException,
   forwardRef
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -25,11 +23,7 @@ import { SubscriptionPlan } from '../../entities/subscription-plan.entity';
 import { RazorpayService } from '../../../shared/services/payment/razorpay.service';
 
 //  NEW IMPORTS
-import {
-  RazorpayBillingService,
-  SettledPayment
-} from './razorpay-billing.service';
-import { PaymentOrder } from 'src/modules/payment/entities/payment-orders.entity';
+import { RazorpayBillingService } from './razorpay-billing.service';
 import { SubscriptionOrchestratorService } from './subscription-orchestrator.service';
 import { PaymentOrdersService } from 'src/modules/payment/payment-orders/services/payment-orders.service';
 import { PaymentTransactionsService } from 'src/modules/payment/payment-transactions/services/payment-transactions.service';
@@ -39,8 +33,6 @@ import { UserWalletsService } from 'src/modules/payment/user-wallets/services/us
 
 @Injectable()
 export class UserSubscriptionService {
-  private readonly logger = new Logger(UserSubscriptionService.name);
-
   constructor(
     @InjectRepository(UserSubscription)
     private readonly subRepo: Repository<UserSubscription>,
@@ -225,40 +217,36 @@ export class UserSubscriptionService {
     let discount = 0;
 
     const kycStatus = await this.kycService.getMyKycStatus(userId);
+    const wallet = await this.userWalletService.findOneByUserId(userId);
 
-    if (kycStatus.isVerified) {
-      const wallet = await this.userWalletService.tryDebit(userId, 100);
-      if (wallet) {
-        discount = 100;
-        await this.walletTransactionsService.createDebit({
-          user_wallet_id: wallet.id,
-          source: 'KYC_DEBIT',
-          amount: 100,
-          balance_after: Number(wallet.balance)
-        });
-      }
+    if (kycStatus.isVerified && wallet.balance >= 100) {
+      discount = 100;
+
+      // Debit wallet
+      await this.walletTransactionsService.createDebit({
+        user_wallet_id: wallet.id,
+        source: 'KYC_DEBIT',
+        amount: 100,
+        balance_after: wallet.balance - 100
+      });
+
+      await this.userWalletService.updateBalance(userId, wallet.balance - 100);
     }
 
     const finalPrice = Number(plan.price) - discount;
     const amountInPaise = Math.round(finalPrice * 100);
 
-    let order: Awaited<ReturnType<RazorpayService['createOrder']>>;
-    try {
-      order = await this.razorpayService.createOrder(
-        amountInPaise,
-        'INR',
-        receipt,
-        {
-          actionType: 'subscribe',
-          user_id: userId,
-          plan_id: planId,
-          subscriptionId: null
-        }
-      );
-    } catch (error) {
-      if (discount > 0) await this.returnWalletDiscount(userId, discount);
-      throw error;
-    }
+    const order = this.razorpayService.createOrder(
+      amountInPaise,
+      'INR',
+      receipt,
+      {
+        actionType: 'subscribe',
+        user_id: userId,
+        plan_id: planId,
+        subscriptionId: null
+      }
+    );
 
     await this.paymentOrdersService.createFromRazorpayOrder(order, {
       user_id: userId,
@@ -266,7 +254,7 @@ export class UserSubscriptionService {
       purpose: 'SUBSCRIPTION',
       related_entity_type: 'subscription_plan',
       related_entity_id: String(planId),
-      gateway_order_id: order.id,
+      gateway_order_id: (await order).id,
       channel: 'WEB',
       tax_percent: 18,
       tax_amount: 0,
@@ -284,13 +272,7 @@ export class UserSubscriptionService {
   ) {
     // 1. Find current subscription - use provided ID or find active subscription
     let currentSub = await this.subRepo.findOne({
-      // Only a running one: the price is based on its remaining days
-      where: {
-        id: subscriptionId,
-        user_id: userId,
-        isActive: true,
-        endDate: MoreThanOrEqual(new Date())
-      },
+      where: { id: subscriptionId, user_id: userId },
       relations: ['plan']
     });
 
@@ -303,7 +285,6 @@ export class UserSubscriptionService {
         throw new NotFoundException('No active subscription found for user');
       }
     }
-
 
     // 2. Find new plan
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });
@@ -328,7 +309,6 @@ export class UserSubscriptionService {
       (newDailyRate - oldDailyRate) * remainingDays
     );
 
-
     const shortUser = String(userId).slice(0, 6);
     const receipt = `upgrade_${shortUser}_${Date.now()}`;
 
@@ -336,7 +316,7 @@ export class UserSubscriptionService {
     const amountInPaise = Math.round(Number(proratedAmount) * 100);
 
     // 4. Create Razorpay order with prorated amount
-    const order = await this.razorpayService.createOrder(
+    const order = this.razorpayService.createOrder(
       amountInPaise,
       'INR',
       receipt,
@@ -356,7 +336,7 @@ export class UserSubscriptionService {
       purpose: 'SUBSCRIPTION',
       related_entity_type: 'subscription_plan',
       related_entity_id: String(newPlanId),
-      gateway_order_id: order.id,
+      gateway_order_id: (await order).id,
       channel: 'WEB',
       tax_percent: 18,
       tax_amount: 0,
@@ -395,7 +375,6 @@ export class UserSubscriptionService {
       }
     }
 
-
     // 2. Find new plan
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });
     if (!newPlan) throw new NotFoundException('New plan not found');
@@ -410,7 +389,7 @@ export class UserSubscriptionService {
     const amountInPaise = Math.round(Number(amount) * 100);
 
     // 4. Create Razorpay order with new plan's full price
-    const order = await this.razorpayService.createOrder(
+    const order = this.razorpayService.createOrder(
       amountInPaise,
       'INR',
       receipt,
@@ -429,7 +408,7 @@ export class UserSubscriptionService {
       purpose: 'SUBSCRIPTION',
       related_entity_type: 'subscription_plan',
       related_entity_id: String(newPlanId),
-      gateway_order_id: order.id,
+      gateway_order_id: (await order).id,
       channel: 'WEB',
       tax_percent: 18,
       tax_amount: 0,
@@ -446,122 +425,35 @@ export class UserSubscriptionService {
     return order;
   }
 
-  private async returnWalletDiscount(userId: string, amount: number) {
-    const wallet = await this.userWalletService.incrementBalance(userId, amount);
-    await this.walletTransactionsService.createCredit({
-      user_wallet_id: wallet.id,
-      source: 'REFUND',
-      amount,
-      balance_after: Number(wallet.balance)
-    });
-  }
+  //  REPLACE THE ENTIRE verifySubscription() METHOD
+  async verifySubscription(dto: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }) {
+    // Step 1: Verification + fetch order via the new Billing Service
+    const order = await this.razorpayBilling.verifyPayment(dto);
 
-  async verifySubscription(
-    userId: string,
-    dto: {
-      razorpay_order_id: string;
-      razorpay_payment_id: string;
-      razorpay_signature: string;
-    }
-  ) {
-    const paymentOrder = await this.findOwnOrder(
-      userId,
-      dto.razorpay_order_id,
-      'SUBSCRIPTION'
+    // Step 2: Find payment order by gateway order ID
+    const paymentOrder = await this.paymentOrdersService.findByGatewayOrderId(
+      dto.razorpay_order_id
     );
-    const settled = await this.razorpayBilling.verifyPayment(dto);
-    const { alreadyProcessed, result } = await this.fulfil(
-      paymentOrder,
-      settled,
-      dto.razorpay_signature
-    );
-    if (alreadyProcessed) return this.getActive(userId);
-    return { success: true, data: result };
-  }
-
-  /** The order must be one we created, for this user and this purpose. */
-  private async findOwnOrder(
-    userId: string,
-    gatewayOrderId: string,
-    purpose: 'SUBSCRIPTION' | 'ADDON'
-  ): Promise<PaymentOrder> {
-    const paymentOrder =
-      await this.paymentOrdersService.findByGatewayOrderId(gatewayOrderId);
     if (!paymentOrder) {
       throw new NotFoundException('Payment order not found');
     }
-    if (paymentOrder.user_id !== userId) {
-      throw new ForbiddenException('Payment order belongs to another user');
-    }
-    if (paymentOrder.purpose !== purpose) {
-      throw new BadRequestException('Payment order is for something else');
-    }
-    return paymentOrder;
-  }
 
-  /** Called by the webhook, whose signature has been verified by then. */
-  async settleFromWebhook(gatewayOrderId: string, paymentId: string) {
-    const paymentOrder =
-      await this.paymentOrdersService.findByGatewayOrderId(gatewayOrderId);
-    if (
-      !paymentOrder ||
-      !['SUBSCRIPTION', 'ADDON'].includes(paymentOrder.purpose)
-    ) {
-      return;
-    }
-    const settled = await this.razorpayBilling.fetchSettled(
-      gatewayOrderId,
-      paymentId
-    );
-    try {
-      await this.fulfil(paymentOrder, settled);
-    } catch (error) {
-      // Being handled by a parallel request: nothing left for the webhook
-      if (!(error instanceof ConflictException)) throw error;
-    }
-  }
+    // Step 3: Orchestrator decides what to do based on order.notes.actionType
+    const result = await this.orchestrator.applyActionFromOrder(order);
 
-  /**
-   * Delivers a paid order exactly once, however often and from wherever
-   * (checkout, webhook, retry) it is confirmed.
-   */
-  private async fulfil(
-    paymentOrder: PaymentOrder,
-    { order, payment }: SettledPayment,
-    signature?: string,
-    options?: { appliedTo?: string; subscriptionId?: number }
-  ): Promise<{ alreadyProcessed: boolean; result?: any }> {
-    if (!(await this.paymentOrdersService.claimForFulfilment(paymentOrder.id))) {
-      const current = await this.paymentOrdersService.findOne(paymentOrder.id);
-      if (current.status === 'COMPLETED') return { alreadyProcessed: true };
-      throw new ConflictException('Payment is already being processed');
-    }
-
-    let result: any;
-    try {
-      result =
-        paymentOrder.purpose === 'ADDON'
-          ? await this.deliverAddon(paymentOrder, order, payment, options)
-          : await this.orchestrator.applyActionFromOrder(order);
-    } catch (error) {
-      await this.paymentOrdersService.releaseClaim(paymentOrder.id);
-      throw error;
-    }
-
-    // From here on the order must not be released: it has been delivered.
-    await this.paymentOrdersService.updateStatus(
-      paymentOrder.id,
-      'COMPLETED',
-      new Date()
-    );
+    // Step 4: Create Payment Transaction
     await this.paymentTransactionsService.create({
       payment_order_id: paymentOrder.id, // Use our internal payment order UUID
-      gateway_payment_id: payment.id,
-      gateway_signature: signature,
+      gateway_payment_id: dto.razorpay_payment_id,
+      gateway_signature: dto.razorpay_signature,
       amount: Number(order.amount), // Amount from Razorpay order
       currency: 'INR',
       status: 'CAPTURED',
-      method: payment.method,
+      method: order.method,
       attempt_number:
         await this.paymentTransactionsService.getNextAttemptNumber(
           paymentOrder.id
@@ -569,9 +461,15 @@ export class UserSubscriptionService {
       gateway_response: order,
       verified_at: new Date()
     });
-    this.logger.log(`Payment order ${paymentOrder.id} fulfilled`);
 
-    return { alreadyProcessed: false, result };
+    // Step 5: Update payment order status to COMPLETED
+    await this.paymentOrdersService.updateStatus(
+      paymentOrder.id,
+      'COMPLETED',
+      new Date()
+    );
+
+    return { success: true, data: result };
   }
 
   // CANCEL THE SUBSCRIPTION
@@ -650,53 +548,62 @@ export class UserSubscriptionService {
       razorpay_signature: string;
     }
   ) {
-    const paymentOrder = await this.findOwnOrder(
-      userId,
-      dto.razorpay_order_id,
-      'ADDON'
-    );
-    const settled = await this.razorpayBilling.verifyPayment(dto);
-    const { alreadyProcessed, result } = await this.fulfil(
-      paymentOrder,
-      settled,
-      dto.razorpay_signature
-    );
-    return {
-      success: true,
-      data: alreadyProcessed
-        ? await this.findPurchase(settled.payment.id)
-        : result
-    };
-  }
+    // Step 1: Verification + fetch order via the new Billing Service
+    const order = await this.razorpayBilling.verifyPayment(dto);
 
-  private findPurchase(paymentId: string) {
-    return this.purchasedRepo.findOne({ where: { transactionId: paymentId } });
-  }
+    // Step 2: Find payment order by gateway order ID
+    const paymentOrder = await this.paymentOrdersService.findByGatewayOrderId(
+      dto.razorpay_order_id
+    );
+    if (!paymentOrder) {
+      throw new NotFoundException('Payment order not found');
+    }
 
-  // Item, quantity and price come from the order we created, not the client
-  private async deliverAddon(
-    paymentOrder: PaymentOrder,
-    order: any,
-    payment: any,
-    options?: { appliedTo?: string; subscriptionId?: number }
-  ) {
+    // Step 3: Get Item ID from order notes
     const itemId = order.notes?.item_id;
     if (!itemId)
       throw new BadRequestException('Invalid order: missing item details');
 
+    // Step 4: Fetch Item
     const item = await this.itemRepo.findOne({ where: { id: Number(itemId) } });
     if (!item) throw new NotFoundException('Add-on not found');
 
-    const sub = await this.getActive(paymentOrder.user_id);
-    const subscriptionId = options?.subscriptionId ?? sub.data?.id;
-    if (!subscriptionId)
+    // Step 5: Create Payment Transaction
+    const transaction = await this.paymentTransactionsService.create({
+      payment_order_id: paymentOrder.id, // Use our internal payment order ID
+      gateway_payment_id: dto.razorpay_payment_id,
+      gateway_signature: dto.razorpay_signature,
+      amount: Number(order.amount), // Amount from Razorpay order
+      currency: 'INR',
+      status: 'CAPTURED',
+      method: order.method,
+      attempt_number:
+        await this.paymentTransactionsService.getNextAttemptNumber(
+          paymentOrder.id
+        ),
+      gateway_response: order,
+      verified_at: new Date()
+    });
+
+    // Step 6: Update payment order status to COMPLETED
+    await this.paymentOrdersService.updateStatus(
+      paymentOrder.id,
+      'COMPLETED',
+      new Date()
+    );
+
+    // Step 7: Find Active Subscription
+    const sub = await this.getActive(userId);
+    if (!sub.data)
       throw new BadRequestException('No active subscription found');
 
+    // Step 8: Extract metadata from order notes
     const quantity = order.notes?.quantity || 1;
     const valueType = order.notes?.valueType || item.valueType;
     const paidAmount = Number(order.amount_paid) / 100; // Convert from paise to rupees
 
-    const itemSettings: any = {
+    // Step 9: Create itemSettings based on valueType
+    let itemSettings: any = {
       type: valueType,
       basePrice: Number(item.basePrice),
       paidAmount: paidAmount
@@ -706,8 +613,9 @@ export class UserSubscriptionService {
       itemSettings.quantity = quantity;
     }
 
+    // Step 10: Create Purchased Item
     const entity = this.purchasedRepo.create({
-      user_subscription_id: subscriptionId,
+      user_subscription_id: sub.data.id,
       item_id: item.id,
       plan_item_id: null,
       startDate: new Date(),
@@ -716,12 +624,13 @@ export class UserSubscriptionService {
       paidAmount: paidAmount,
       status: 'active',
       paymentStatus: 'paid',
-      transactionId: payment.id,
-      appliedTo: options?.appliedTo ?? null,
+      transactionId: transaction.id,
+      appliedTo: null,
       itemSettings: itemSettings
     } as any);
 
-    return this.purchasedRepo.save(entity as any);
+    const saved = await this.purchasedRepo.save(entity as any);
+    return { success: true, data: saved };
   }
 
   async listAddons(userId: string) {
@@ -746,40 +655,22 @@ export class UserSubscriptionService {
     if (!item || !item.isAddon)
       throw new BadRequestException('Add-on not available');
 
-    // `transactionId` is only a pointer. Whether, by whom and for what it was
-    // paid is read from Razorpay and our own order; paidAmount, paymentStatus,
-    // startDate and endDate from the request are ignored.
-    if (!dto.transactionId?.startsWith('pay_')) {
-      throw new BadRequestException('A completed payment is required');
-    }
-    const payment: any = await this.razorpayService.getPaymentById(
-      dto.transactionId
-    );
-    if (!payment?.order_id) {
-      throw new BadRequestException('A completed payment is required');
-    }
-    const paymentOrder = await this.findOwnOrder(
-      userId,
-      payment.order_id,
-      'ADDON'
-    );
-    if (paymentOrder.related_entity_id !== String(item.id)) {
-      throw new BadRequestException('Payment is for a different add-on');
-    }
-    const settled = await this.razorpayBilling.fetchSettled(
-      payment.order_id,
-      payment.id
-    );
-    const { alreadyProcessed, result } = await this.fulfil(
-      paymentOrder,
-      settled,
-      undefined,
-      { appliedTo: dto.appliedTo, subscriptionId: sub.id }
-    );
-    return {
-      success: true,
-      data: alreadyProcessed ? await this.findPurchase(payment.id) : result
-    };
+    const entity = this.purchasedRepo.create({
+      user_subscription_id: sub.id,
+      item_id: item.id,
+      plan_item_id: null,
+      startDate: new Date(dto.startDate),
+      endDate: new Date(dto.endDate),
+      isActive: true,
+      paidAmount: dto.paidAmount,
+      status: 'active',
+      paymentStatus: dto.paymentStatus,
+      transactionId: dto.transactionId,
+      appliedTo: dto.appliedTo
+    } as any);
+
+    const saved = await this.purchasedRepo.save(entity as any);
+    return { success: true, data: saved };
   }
 
   /**

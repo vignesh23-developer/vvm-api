@@ -1,10 +1,8 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
-import axios from 'axios';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { KycService } from './kyc.service';
-import { isLocalKycBypassEnabled } from '../utils/local-kyc-bypass';
 import { KycVerification } from '../../entities/kyc-verification.entity';
 import { KycEntityType, VerificationType } from '../../enums';
 import { User } from '../../../users/entities/user.entity';
@@ -18,205 +16,159 @@ function createConfigService(values: Record<string, string>): ConfigService {
   } as unknown as ConfigService;
 }
 
-describe('Local KYC Bypass', () => {
-  describe('isLocalKycBypassEnabled', () => {
-    it('returns true only when NODE_ENV=development, LOCAL_KYC_BYPASS=true, local DB_HOST, and DB_NAME=vvm_dev', () => {
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: '127.0.0.1',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(true);
+describe('KycService', () => {
+  let kycRepo: {
+    findOne: jest.Mock<any>;
+    create: jest.Mock<any>;
+    save: jest.Mock<any>;
+  };
+  let userRepo: {
+    findOne: jest.Mock<any>;
+    update: jest.Mock<any>;
+  };
 
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: 'localhost',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(true);
-    });
-
-    it('returns false when LOCAL_KYC_BYPASS is missing or false', () => {
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            DB_HOST: '127.0.0.1',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(false);
-
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            LOCAL_KYC_BYPASS: 'false',
-            DB_HOST: '127.0.0.1',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(false);
-    });
-
-    it('returns false in QA even when LOCAL_KYC_BYPASS=true', () => {
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'qa',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: '127.0.0.1',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(false);
-    });
-
-    it('returns false in Production even when LOCAL_KYC_BYPASS=true', () => {
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'production',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: '127.0.0.1',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(false);
-    });
-
-    it('returns false when DB_HOST is non-local or DB_NAME is not vvm_dev', () => {
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: 'prod-db.internal',
-            DB_NAME: 'vvm_dev',
-          }),
-        ),
-      ).toBe(false);
-
-      expect(
-        isLocalKycBypassEnabled(
-          createConfigService({
-            NODE_ENV: 'development',
-            LOCAL_KYC_BYPASS: 'true',
-            DB_HOST: 'localhost',
-            DB_NAME: 'vvm_prod',
-          }),
-        ),
-      ).toBe(false);
-    });
-
-    it('fails closed when ConfigService is undefined', () => {
-      expect(isLocalKycBypassEnabled(undefined)).toBe(false);
-    });
+  beforeEach(() => {
+    kycRepo = {
+      findOne: jest.fn<any>().mockResolvedValue(null),
+      create: jest.fn<any>((d: unknown) => d),
+      save: jest.fn<any>(),
+    };
+    userRepo = {
+      findOne: jest.fn<any>().mockResolvedValue({
+        id: 'user-1',
+        firstName: 'Test',
+        lastName: 'User',
+        isKycVerified: false,
+      }),
+      update: jest.fn<any>(),
+    };
   });
 
-  describe('KycService behavior', () => {
-    let kycRepo: {
-      findOne: jest.Mock<any>;
-      create: jest.Mock<any>;
-      save: jest.Mock<any>;
+  function createKycService(env: Record<string, string> = {}) {
+    return new KycService(
+      kycRepo as unknown as Repository<KycVerification>,
+      userRepo as unknown as Repository<User>,
+      createConfigService({ SUREPASS_API_KEY: 'test-key', ...env }),
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { send: jest.fn<any>().mockResolvedValue(undefined) } as never,
+      {} as never,
+    );
+  }
+
+  it('throws NotFoundException when verification record does not exist during completeKyc', async () => {
+    const service = createKycService({ NODE_ENV: 'development' });
+
+    await expect(
+      service.completeKyc('user-1', { clientId: 'missing-client' }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('throws BadRequestException and does not mark user verified when Surepass download fails', async () => {
+    const kycRecord: any = {
+      id: 'kyc-1',
+      userId: 'user-1',
+      entityType: KycEntityType.USER,
+      entityId: 'user-1',
+      verificationType: VerificationType.AADHAAR,
+      status: 'PENDING',
+      surepassClientId: 'surepass-client-1',
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     };
-    let userRepo: {
-      findOne: jest.Mock<any>;
-      save: jest.Mock<any>;
+    kycRepo.findOne.mockResolvedValue(kycRecord);
+    kycRepo.save.mockImplementation(async (entity: any) =>
+      Object.assign(kycRecord, entity),
+    );
+
+    const service = createKycService();
+    jest.spyOn(service as any, 'callSurepassDownloadAadhaar').mockResolvedValue({
+      success: false,
+      message_code: 'DOWNLOAD_FAILED',
+      message: 'Failed to download Aadhaar details',
+    });
+
+    await expect(
+      service.completeKyc('user-1', { clientId: 'surepass-client-1' }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(userRepo.update).not.toHaveBeenCalled();
+    const status = await service.getMyKycStatus('user-1');
+    expect(status.isVerified).toBe(false);
+    expect((status as any).localKycBypass).toBeUndefined();
+  });
+
+  it('persists VERIFIED status on kyc_verifications and user on genuine Surepass verification', async () => {
+    const kycRecord: any = {
+      id: 'kyc-real-1',
+      userId: 'user-1',
+      entityType: KycEntityType.USER,
+      entityId: 'user-1',
+      verificationType: VerificationType.AADHAAR,
+      status: 'PENDING',
+      surepassClientId: 'surepass-client-1',
+      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
     };
-    let axiosPostSpy: jest.SpiedFunction<typeof axios.post>;
-
-    beforeEach(() => {
-      kycRepo = {
-        findOne: jest.fn<any>().mockResolvedValue(null),
-        create: jest.fn<any>((d: unknown) => d),
-        save: jest.fn<any>(),
-      };
-      userRepo = {
-        findOne: jest.fn<any>().mockResolvedValue({
-          id: 'user-1',
-          isKycVerified: false,
-        }),
-        save: jest.fn<any>(),
-      };
-      axiosPostSpy = jest.spyOn(axios, 'post').mockResolvedValue({ data: {} } as never);
+    let userVerified = false;
+    kycRepo.findOne.mockResolvedValue(kycRecord);
+    kycRepo.save.mockImplementation(async (entity: any) =>
+      Object.assign(kycRecord, entity),
+    );
+    userRepo.findOne.mockImplementation(async () => ({
+      id: 'user-1',
+      firstName: 'Test',
+      lastName: 'User',
+      isKycVerified: userVerified,
+      kycVerifiedAt: userVerified ? new Date() : null,
+      aadhaarNumberMasked: userVerified ? 'XXXX-XXXX-1234' : null,
+    }));
+    userRepo.update.mockImplementation(async (_id: string, patch: any) => {
+      if (patch.isKycVerified) userVerified = true;
     });
 
-    function createKycService(env: Record<string, string>) {
-      return new KycService(
-        kycRepo as unknown as Repository<KycVerification>,
-        userRepo as unknown as Repository<User>,
-        createConfigService(env),
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-        {} as never,
-      );
-    }
+    const service = createKycService({ NODE_ENV: 'production' });
 
-    it('skips Surepass calls and keeps actual user KYC status unverified in local dev', async () => {
-      const service = createKycService({
-        NODE_ENV: 'development',
-        LOCAL_KYC_BYPASS: 'true',
-        DB_HOST: '127.0.0.1',
-        DB_NAME: 'vvm_dev',
-        SUREPASS_API_KEY: 'local_dev_dummy_surepass_key',
-      });
-
-      const initResult = await service.initiateKyc('user-1', {
-        entityType: KycEntityType.USER,
-        verificationType: VerificationType.AADHAAR,
-      });
-      expect(initResult.success).toBe(true);
-      expect(initResult.verificationId).toBe('local-kyc-bypass');
-      expect(axiosPostSpy).not.toHaveBeenCalled();
-      expect(kycRepo.save).not.toHaveBeenCalled();
-      expect(userRepo.save).not.toHaveBeenCalled();
-
-      const completeResult = await service.completeKyc('user-1', {
-        clientId: 'any-client-id',
-      });
-      expect(completeResult.success).toBe(true);
-      expect(axiosPostSpy).not.toHaveBeenCalled();
-      expect(kycRepo.save).not.toHaveBeenCalled();
-      expect(userRepo.save).not.toHaveBeenCalled();
-
-      const statusResult = await service.getMyKycStatus('user-1');
-      expect(statusResult.isVerified).toBe(false);
-      expect(statusResult.localKycBypass).toBe(true);
+    jest.spyOn(service as any, 'callSurepassDownloadAadhaar').mockResolvedValue({
+      success: true,
+      data: {
+        client_id: 'surepass-client-1',
+        digilocker_metadata: {
+          name: 'Test User',
+          gender: 'M',
+          dob: '1990-01-01',
+          mobile_number: '9999999999',
+        },
+        aadhaar_xml_data: {
+          full_name: 'Test User',
+          masked_aadhaar: 'XXXX-XXXX-1234',
+          dob: '1990-01-01',
+          gender: 'M',
+          full_address: 'Chennai',
+          address: {},
+          zip: '600001',
+        },
+      },
     });
+    jest.spyOn(service as any, 'addKYCCashbackAmount').mockResolvedValue(undefined);
+    jest.spyOn(service as any, 'ensureAgentCompanyProfile').mockResolvedValue(undefined);
 
-    it('does not activate bypass in QA or Production and preserves normal KYC workflow', async () => {
-      for (const envName of ['qa', 'production']) {
-        const service = createKycService({
-          NODE_ENV: envName,
-          LOCAL_KYC_BYPASS: 'true',
-          DB_HOST: '127.0.0.1',
-          DB_NAME: 'vvm_dev',
-          SUREPASS_API_KEY: 'prod-key',
-        });
-
-        const statusResult = await service.getMyKycStatus('user-1');
-        expect(statusResult.isVerified).toBe(false);
-        expect(statusResult.localKycBypass).toBeUndefined();
-
-        await expect(
-          service.completeKyc('user-1', { clientId: 'missing-client' }),
-        ).rejects.toThrow(NotFoundException);
-      }
+    const completeResult = await service.completeKyc('user-1', {
+      clientId: 'surepass-client-1',
     });
+    expect(completeResult.success).toBe(true);
+    expect(kycRecord.status).toBe('VERIFIED');
+    expect(userRepo.update).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ isKycVerified: true }),
+    );
+
+    const statusResult = await service.getMyKycStatus('user-1');
+    expect(statusResult.isVerified).toBe(true);
+    expect(statusResult.latestAttempt?.status).toBe('VERIFIED');
+    expect((statusResult as any).localKycBypass).toBeUndefined();
   });
 });

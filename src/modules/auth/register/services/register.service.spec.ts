@@ -42,7 +42,6 @@ describe('RegisterService', () => {
         { provide: ProfileService, useValue: mockProfileService },
         { provide: OtpService, useValue: mockOtpService },
         { provide: getRepositoryToken(User), useValue: mockUserRepository },
-        { provide: JwtAuthService, useValue: mockJwtAuthService },
       ],
     }).compile();
 

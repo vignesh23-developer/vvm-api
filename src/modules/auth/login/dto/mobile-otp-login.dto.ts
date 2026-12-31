@@ -6,7 +6,7 @@ import {
   IsString,
   Matches
 } from 'class-validator';
-import { OtpType } from '../../../shared/enums/otp-type.enum';
+import { OtpType } from '../../../shared';
 
 const DEFAULT_OTP_TYPES: OtpType[] = [OtpType.WHATSAPP_OTP];
 

@@ -24,24 +24,6 @@ export class SubscriptionLifecycleService {
     @InjectRepository(UserPurchasedItem) private readonly purchasedRepo: Repository<UserPurchasedItem>,
   ) {}
 
-  /** Runs a lifecycle change so that either all of its rows are saved or none. */
-  async inTransaction<T>(
-    work: (lifecycle: SubscriptionLifecycleService) => Promise<T>
-  ): Promise<T> {
-    return this.subRepo.manager.transaction((m) =>
-      work(
-        new SubscriptionLifecycleService(
-          m.getRepository(UserSubscription),
-          m.getRepository(SubscriptionPlan),
-          m.getRepository(SubscriptionPlanItem),
-          m.getRepository(SubscriptionItem),
-          m.getRepository(UserSubscriptionUsage),
-          m.getRepository(UserPurchasedItem)
-        )
-      )
-    );
-  }
-
   /**
    * Create initial subscription (first time subscribe).
    * If you already have a create flow in UserSubscriptionService, calling code can call that instead.
@@ -112,16 +94,12 @@ export class SubscriptionLifecycleService {
   async handleUpgradeProrated(userSubscription: UserSubscription, newPlanId: number, paidAmount?: number): Promise<UserSubscription> {
     if (!userSubscription) throw new BadRequestException('Current subscription required');
     
-    console.log('Lifecycle - Upgrading subscription:', userSubscription.id, 'to plan:', newPlanId);
-    
     const oldPlan = await this.planRepo.findOne({ where: { id: userSubscription.plan_id } });
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });
     if (!newPlan) throw new NotFoundException('New plan not found');
 
     // mark old subscription inactive (keep it for history)
     await this.subRepo.update(userSubscription.id, { isActive: false, status: 'upgraded' } as any);
-    
-    console.log('Lifecycle - Marked subscription', userSubscription.id, 'as inactive');
 
     // compute remaining days and start a new subscription that continues from now until remaining period of old plan
     const now = new Date();

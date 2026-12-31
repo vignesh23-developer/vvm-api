@@ -11,10 +11,12 @@ import {
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
 import { LeadStatus } from './lead-status.entity';
+import { EnquiryStatus } from '../enquiry/enums/enquiry-status.enum';
 
 @Entity('enquiries')
 @Index(['entity_type', 'entity_id'])
 @Index(['status'])
+@Index(['is_read'])
 export class Enquiry {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -44,8 +46,14 @@ export class Enquiry {
   @Column('text')
   message: string;
 
-  @Column({ default: 'new' })
-  status: string; // new, contacted, qualified, converted, closed
+  @Column({ default: EnquiryStatus.NEW_LEAD })
+  status: string; // NEW_LEAD, ATTEMPT_CALL, FOLLOW_UP, NOT_INTERESTED, OTHER
+
+  @Column({ type: 'boolean', default: false })
+  is_read: boolean;
+
+  @Column({ type: 'timestamp', nullable: true })
+  read_at: Date | null;
 
   @Column('jsonb', { nullable: true })
   metadata: Record<string, any>; // Additional context like preferred viewing time, budget, etc.

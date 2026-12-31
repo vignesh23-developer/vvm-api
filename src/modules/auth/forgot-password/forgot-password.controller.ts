@@ -4,7 +4,6 @@ import { ForgotPasswordService } from './services/forgot-password.service';
 import { ApiStandardResponses } from '../../../common';
 import { ForgotPasswordDto, ForgotPasswordResponseDto, ResetPasswordDto, ResetPasswordResponseDto } from './dto';
 import { Public } from '../decorators/public.decorator';
-import { AuthThrottle } from '../../../common/security/throttle';
 
 @ApiTags('Auth')
 @Public()
@@ -30,7 +29,6 @@ export class ForgotPasswordController {
     includeAuth: false,
     includeValidation: true
   })
-  @AuthThrottle()
   @Post()
   @HttpCode(HttpStatus.OK)
   requestPasswordReset(
@@ -51,7 +49,7 @@ export class ForgotPasswordController {
         value: {
           phoneNumber: '+1234567890',
           otp: '123456',
-          newPassword: 'NewPassword123!'
+          newPassword: 'newPassword123'
         }
       }
     }
@@ -61,7 +59,6 @@ export class ForgotPasswordController {
     includeAuth: false,
     includeValidation: true
   })
-  @AuthThrottle()
   @Patch('reset')
   @HttpCode(HttpStatus.OK)
   resetPassword(

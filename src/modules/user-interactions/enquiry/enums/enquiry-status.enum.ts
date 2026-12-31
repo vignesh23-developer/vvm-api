@@ -1,0 +1,7 @@
+export enum EnquiryStatus {
+  NEW_LEAD = 'NEW_LEAD',
+  ATTEMPT_CALL = 'ATTEMPT_CALL',
+  FOLLOW_UP = 'FOLLOW_UP',
+  NOT_INTERESTED = 'NOT_INTERESTED',
+  OTHER = 'OTHER',
+}

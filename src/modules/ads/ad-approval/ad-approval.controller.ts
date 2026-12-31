@@ -18,15 +18,10 @@ import {
 } from '@nestjs/swagger';
 import { AdApprovalService } from './services/ad-approval.service';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
-import { Roles } from '../../auth/decorators/roles.decorator';
-import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { assertOwnerOrAdmin } from '../../../common/security/access';
 
 @ApiTags('Ad Approvals')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMIN')
+@UseGuards(JwtAuthGuard)
 @Controller('ad-approvals')
 export class AdApprovalController {
   constructor(private readonly service: AdApprovalService) {}
@@ -92,7 +87,6 @@ export class AdApprovalController {
   }
 
   @Get('by-ad/:adId')
-  @Roles() // the owner may read the outcome; checked below
   @ApiOperation({ summary: 'Get approval by ad ID' })
   @ApiResponse({
     status: 200,
@@ -104,10 +98,8 @@ export class AdApprovalController {
     example: '11111111-1111-1111-1111-111111111111',
     description: 'Ad UUID to get approval details for'
   })
-  async getByAd(@Param('adId') adId: string, @CurrentUser() user: any) {
-    const approval = await this.service.getByAdId(adId);
-    assertOwnerOrAdmin(user, approval.ad?.owner_id);
-    return approval;
+  async getByAd(@Param('adId') adId: string) {
+    return this.service.getByAdId(adId);
   }
 
   @Get(':id')
@@ -140,6 +132,7 @@ export class AdApprovalController {
     description: 'Approval payload',
     schema: {
       type: 'object',
+      required: ['reviewer_id'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -168,11 +161,10 @@ export class AdApprovalController {
   })
   async approve(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
-    @Body() body: { reviewer_id?: string; comments?: string }
+    @Body() body: { reviewer_id: string; comments?: string }
   ) {
     // Map comments -> admin_notes for existing service method
-    return this.service.approveAd(adId, user.id, {
+    return this.service.approveAd(adId, body.reviewer_id, {
       admin_notes: body?.comments
     });
   }
@@ -191,7 +183,7 @@ export class AdApprovalController {
     description: 'Rejection payload',
     schema: {
       type: 'object',
-      required: ['rejection_reason'],
+      required: ['reviewer_id', 'rejection_reason'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -229,11 +221,10 @@ export class AdApprovalController {
   })
   async reject(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @Body()
-    body: { reviewer_id?: string; rejection_reason: string; comments?: string }
+    body: { reviewer_id: string; rejection_reason: string; comments?: string }
   ) {
-    return this.service.rejectAd(adId, user.id, {
+    return this.service.rejectAd(adId, body.reviewer_id, {
       rejection_reason: body.rejection_reason,
       admin_notes: body?.comments
     });
@@ -253,7 +244,7 @@ export class AdApprovalController {
     description: 'Change request payload',
     schema: {
       type: 'object',
-      required: ['required_changes'],
+      required: ['reviewer_id', 'required_changes'],
       properties: {
         reviewer_id: {
           type: 'string',
@@ -292,11 +283,10 @@ export class AdApprovalController {
   })
   async requestChanges(
     @Param('adId') adId: string,
-    @CurrentUser() user: any,
     @Body()
-    body: { reviewer_id?: string; required_changes: string; comments?: string }
+    body: { reviewer_id: string; required_changes: string; comments?: string }
   ) {
-    return this.service.requestChanges(adId, user.id, {
+    return this.service.requestChanges(adId, body.reviewer_id, {
       changes_requested: body.required_changes,
       admin_notes: body?.comments
     });

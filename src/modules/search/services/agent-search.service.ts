@@ -1,6 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Brackets, Repository } from 'typeorm';
 import { ElasticsearchService } from './elasticsearch.service';
 import { AgentSearchDto, AgentAutocompleteDto, AgentSortBy } from '../dto/agent-search.dto';
+import { AgentCompanyProfile } from '../../users/entities/agent-company-profile.entity';
 
 /**
  * Agent Search Service
@@ -10,7 +13,12 @@ export class AgentSearchService {
   private readonly logger = new Logger(AgentSearchService.name);
   private readonly indexName: string;
 
-  constructor(private readonly elasticsearchService: ElasticsearchService) {
+  constructor(
+    private readonly elasticsearchService: ElasticsearchService,
+    @Optional()
+    @InjectRepository(AgentCompanyProfile)
+    private readonly agentRepository?: Repository<AgentCompanyProfile>,
+  ) {
     this.indexName = this.elasticsearchService.getIndexName('agents');
   }
 
@@ -32,6 +40,9 @@ export class AgentSearchService {
     const { page = 1, limit = 10 } = dto;
 
     if (!this.elasticsearchService.isAvailable()) {
+      if (this.agentRepository) {
+        return this.searchFromDatabase(dto);
+      }
       this.logger.warn('Elasticsearch not available');
       return this.emptyResponse(page, limit);
     }
@@ -74,6 +85,9 @@ export class AgentSearchService {
 
     } catch (error) {
       this.logger.error('Agent search failed', error.message);
+      if (this.agentRepository) {
+        return this.searchFromDatabase(dto);
+      }
       return this.emptyResponse(page, limit, 'Search temporarily unavailable');
     }
   }
@@ -87,7 +101,19 @@ export class AgentSearchService {
     message: string;
     timestamp: string;
   }> {
-    if (!this.elasticsearchService.isAvailable() || !dto.q) {
+    if (!dto.q) {
+      return {
+        statusCode: 200,
+        data: [],
+        message: 'Data retrieved successfully',
+        timestamp: new Date().toISOString(),
+      };
+    }
+
+    if (!this.elasticsearchService.isAvailable()) {
+      if (this.agentRepository) {
+        return this.autocompleteFromDatabase(dto);
+      }
       return {
         statusCode: 200,
         data: [],
@@ -333,6 +359,209 @@ export class AgentSearchService {
       districts: transformBuckets(aggs.districts?.buckets),
       states: transformBuckets(aggs.states?.buckets),
       verified_count: aggs.verified_count?.doc_count || 0,
+    };
+  }
+
+  /**
+   * Database fallback search when Elasticsearch is disabled or unavailable
+   */
+  private async searchFromDatabase(dto: AgentSearchDto) {
+    const { page = 1, limit = 10 } = dto;
+
+    try {
+      const qb = this.agentRepository!.createQueryBuilder('agent')
+        .innerJoin('agent.user', 'agentUser')
+        .where('agent.isActive = :isActive', { isActive: true })
+        .andWhere('agent.isDeactivated = :isDeactivated', { isDeactivated: false })
+        .andWhere('agentUser.isActive = :userActive', { userActive: true })
+        .andWhere('agentUser.deletedAt IS NULL');
+
+      if (dto.q) {
+        const pattern = `%${(dto.q ?? '').trim()}%`;
+        qb.andWhere(
+          new Brackets((sub) => {
+            sub
+              .where('agent.companyName ILIKE :pattern', { pattern })
+              .orWhere('agent.profileName ILIKE :pattern', { pattern })
+              .orWhere('agent.contact_name ILIKE :pattern', { pattern })
+              .orWhere('agent.description ILIKE :pattern', { pattern })
+              .orWhere('agent.city ILIKE :pattern', { pattern });
+          }),
+        );
+      }
+
+      if (dto.city) {
+        qb.andWhere('agent.city = :city', { city: dto.city });
+      }
+      if (dto.district) {
+        qb.andWhere('agent.district = :district', { district: dto.district });
+      }
+      if (dto.state) {
+        qb.andWhere('agent.state = :state', { state: dto.state });
+      }
+      if (dto.is_verified !== undefined) {
+        qb.andWhere('agent.isVerified = :isVerified', {
+          isVerified: dto.is_verified,
+        });
+      }
+      if (dto.user_id) {
+        qb.andWhere('agent.userId = :userId', { userId: dto.user_id });
+      }
+
+      qb.orderBy('agent.isVerified', 'DESC');
+      switch (dto.sort) {
+        case AgentSortBy.NAME_ASC:
+          qb.addOrderBy('agent.companyName', 'ASC');
+          break;
+        case AgentSortBy.NAME_DESC:
+          qb.addOrderBy('agent.companyName', 'DESC');
+          break;
+        case AgentSortBy.OLDEST:
+          qb.addOrderBy('agent.createdAt', 'ASC');
+          break;
+        case AgentSortBy.NEWEST:
+        default:
+          qb.addOrderBy('agent.createdAt', 'DESC');
+          break;
+      }
+
+      if (limit > 0) {
+        qb.skip((page - 1) * limit).take(limit);
+      } else {
+        qb.take(0);
+      }
+
+      const [agents, total] = await qb.getManyAndCount();
+      const data = agents.map((agent) => this.transformEntityToApiFormat(agent));
+      const filters = dto.include_filters
+        ? await this.buildDatabaseFilters()
+        : undefined;
+
+      return {
+        statusCode: 200,
+        data: {
+          data,
+          total,
+          page,
+          limit,
+          ...(filters && { filters }),
+        },
+        message: 'Data retrieved successfully',
+        timestamp: new Date().toISOString(),
+      };
+    } catch (error) {
+      this.logger.error('Agent database search failed', error.message);
+      return this.emptyResponse(page, limit, 'Search temporarily unavailable');
+    }
+  }
+
+  private async autocompleteFromDatabase(dto: AgentAutocompleteDto) {
+    try {
+      const pattern = `%${(dto.q ?? '').trim()}%`;
+      const qb = this.agentRepository!.createQueryBuilder('agent')
+        .innerJoin('agent.user', 'agentUser')
+        .where('agent.isActive = :isActive', { isActive: true })
+        .andWhere('agent.isDeactivated = :isDeactivated', { isDeactivated: false })
+        .andWhere('agentUser.isActive = :userActive', { userActive: true })
+        .andWhere('agentUser.deletedAt IS NULL')
+        .andWhere(
+          new Brackets((sub) => {
+            sub
+              .where('agent.companyName ILIKE :pattern', { pattern })
+              .orWhere('agent.profileName ILIKE :pattern', { pattern })
+              .orWhere('agent.contact_name ILIKE :pattern', { pattern })
+              .orWhere('agent.city ILIKE :pattern', { pattern });
+          }),
+        );
+
+      if (dto.city) {
+        qb.andWhere('agent.city = :city', { city: dto.city });
+      }
+
+      const agents = await qb.take(dto.limit || 10).getMany();
+      const data = agents.map((agent) => ({
+        id: agent.id,
+        profileName: agent.profileName,
+        companyName: agent.companyName,
+        city: agent.city,
+        isVerified: agent.isVerified || false,
+        companyLogo: agent.companyLogo || null,
+      }));
+
+      return {
+        statusCode: 200,
+        data,
+        message: 'Data retrieved successfully',
+        timestamp: new Date().toISOString(),
+      };
+    } catch (error) {
+      this.logger.error('Agent database autocomplete failed', error.message);
+      return {
+        statusCode: 200,
+        data: [],
+        message: 'Data retrieved successfully',
+        timestamp: new Date().toISOString(),
+      };
+    }
+  }
+
+  private async buildDatabaseFilters() {
+    const activeAgents = await this.agentRepository!.find({
+      where: { isActive: true, isDeactivated: false },
+      select: ['city', 'district', 'state', 'isVerified'],
+    });
+
+    const countBy = (values: Array<string | null | undefined>) => {
+      const counts = new Map<string, number>();
+      for (const val of values) {
+        if (!val) continue;
+        counts.set(val, (counts.get(val) || 0) + 1);
+      }
+      return Array.from(counts.entries()).map(([value, count]) => ({
+        value,
+        label: value,
+        count,
+      }));
+    };
+
+    return {
+      cities: countBy(activeAgents.map((a) => a.city)),
+      districts: countBy(activeAgents.map((a) => a.district)),
+      states: countBy(activeAgents.map((a) => a.state)),
+      verified_count: activeAgents.filter((a) => a.isVerified).length,
+    };
+  }
+
+  private transformEntityToApiFormat(agent: AgentCompanyProfile): any {
+    return {
+      id: agent.id,
+      profileName: agent.profileName,
+      companyName: agent.companyName,
+      shortTitle: agent.shortTitle || null,
+      description: agent.description,
+      companyLogo: agent.companyLogo || null,
+      gstNumber: agent.gstNumber || null,
+      contact_name: agent.contact_name,
+      contact_phone: agent.contact_phone,
+      contact_email: agent.contact_email,
+      userId: agent.userId,
+      door_number: agent.door_number,
+      street_name: agent.street_name,
+      address_line: agent.address_line,
+      city: agent.city,
+      district: agent.district,
+      state: agent.state,
+      postal_code: agent.postal_code,
+      country: agent.country,
+      latitude: agent.latitude != null ? agent.latitude.toString() : null,
+      longitude: agent.longitude != null ? agent.longitude.toString() : null,
+      isDeactivated: agent.isDeactivated || false,
+      isActive: agent.isActive !== false,
+      isVerified: agent.isVerified || false,
+      expiryDate: agent.expiryDate?.toISOString() || null,
+      createdAt: agent.createdAt?.toISOString(),
+      updatedAt: agent.updatedAt?.toISOString(),
+      _score: null,
     };
   }
 

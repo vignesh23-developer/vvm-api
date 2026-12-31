@@ -420,14 +420,24 @@ export class DashboardService {
       .getCount();
 
     let total = 0;
-    const byStatus = { new: 0, read: 0, responded: 0, closed: 0 };
+    const byStatus = {
+      new: 0,
+      read: 0,
+      responded: 0,
+      closed: 0,
+      NEW_LEAD: 0,
+      ATTEMPT_CALL: 0,
+      FOLLOW_UP: 0,
+      NOT_INTERESTED: 0,
+      OTHER: 0
+    };
     const byEntityType = { property: 0, ad: 0 };
 
     enquiries.forEach(e => {
       const count = Number(e.count);
       total += count;
 
-      if (byStatus.hasOwnProperty(e.status)) {
+      if (Object.prototype.hasOwnProperty.call(byStatus, e.status)) {
         byStatus[e.status as keyof typeof byStatus] += count;
       }
       if (byEntityType.hasOwnProperty(e.entity_type)) {
@@ -435,8 +445,23 @@ export class DashboardService {
       }
     });
 
+    const unreadCount = await this.enquiryRepo
+      .createQueryBuilder('e')
+      .where('e.is_read = :isRead', { isRead: false })
+      .andWhere(`(
+        (e.entity_type = 'property' AND e.entity_id IN (
+          SELECT p.id FROM properties p WHERE p.owner_id = :userId OR p.agent_id = :userId
+        ))
+        OR
+        (e.entity_type = 'ad' AND e.entity_id IN (
+          SELECT a.id FROM ads a WHERE a.owner_id = :userId
+        ))
+      )`, { userId })
+      .getCount();
+
     return {
       total,
+      unreadCount,
       newLast7Days: newEnquiries,
       byStatus,
       byEntityType

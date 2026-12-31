@@ -8,7 +8,7 @@ export class UserInfoDto {
   @ApiPropertyOptional({ example: 'user@example.com' })
   email?: string;
 
-  @ApiProperty({ example: '+919876543210' })
+  @ApiProperty({ example: '+919884562624' })
   phoneNumber: string;
 
   @ApiProperty({ example: 'John' })
@@ -32,9 +32,6 @@ export class UserInfoDto {
 
   @ApiProperty({ example: false })
   isKycVerified: boolean;
-
-  @ApiPropertyOptional({ example: false })
-  localKycBypass?: boolean;
 
   // Profile Picture - NEW
   @ApiPropertyOptional({ example: 'https://s3.amazonaws.com/bucket/users/123/profile.jpg' })

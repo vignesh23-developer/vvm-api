@@ -8,15 +8,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, MoreThanOrEqual } from 'typeorm';
-import { User } from '../../entities/user.entity';
+import { User } from '../../entities';
 import { UpdateProfileDto } from '../dto';
 import { UserType } from '../../enums/usertype';
-import { DeviceSessionService } from '../../../shared/services/auth/device-session.service';
-import {
-  IMAGE_KINDS,
-  IMAGE_MAX_BYTES,
-  validateUpload
-} from '../../../../common/security/file-validation';
 import type { UploadedFile } from '../../../property/property-media/types/uploaded-file';
 import { S3StorageService } from '../../../shared/storage/s3-storage.service';
 import { UserWalletsService } from '../../../payment/user-wallets/services/user-wallets.service';
@@ -40,23 +34,13 @@ export class ProfileService {
     private readonly userRepository: Repository<User>,
     private readonly s3StorageService: S3StorageService,
     private readonly userWalletService: UserWalletsService,
-    private readonly walletTransactionsService: WalletTransactionsService,
-    private readonly deviceSessions: DeviceSessionService
+    private readonly walletTransactionsService: WalletTransactionsService
   ) {}
 
   async findByEmail(email: string): Promise<User | null> {
     return await this.userRepository.findOne({
       where: { email }
     });
-  }
-
-  /** The only way to read a password hash outside this service. */
-  async getPasswordHash(userId: string): Promise<string | null> {
-    const row = await this.userRepository.findOne({
-      where: { id: userId },
-      select: ['id', 'password']
-    });
-    return row?.password ?? null;
   }
 
   async create(createUserData: {
@@ -124,11 +108,10 @@ export class ProfileService {
       updateProfileDto.phoneNumber &&
       updateProfileDto.phoneNumber !== user.phoneNumber
     ) {
-      // Also finds the number with or without +91: it is a login ID
-      const existingUser = await this.findByPhoneNumber(
-        updateProfileDto.phoneNumber
-      );
-      if (existingUser && existingUser.id !== userId) {
+      const existingUser = await this.userRepository.findOne({
+        where: { phoneNumber: updateProfileDto.phoneNumber }
+      });
+      if (existingUser) {
         throw new ConflictException('Phone number already exists');
       }
     }
@@ -140,17 +123,9 @@ export class ProfileService {
       user.lastName = updateProfileDto.lastName;
     }
     if (updateProfileDto.email !== undefined) {
-      if (updateProfileDto.email !== user.email) {
-        user.isEmailVerified = false;
-        user.emailVerifiedAt = null as any;
-      }
       user.email = updateProfileDto.email;
     }
     if (updateProfileDto.phoneNumber !== undefined) {
-      if (updateProfileDto.phoneNumber !== user.phoneNumber) {
-        user.isPhoneVerified = false;
-        user.phoneVerifiedAt = null as any;
-      }
       user.phoneNumber = updateProfileDto.phoneNumber;
     }
 
@@ -455,11 +430,18 @@ export class ProfileService {
       throw new NotFoundException('User not found');
     }
 
-    const { contentType, safeName } = validateUpload(
-      file,
-      IMAGE_KINDS,
-      IMAGE_MAX_BYTES
-    );
+    // Validate file type
+    if (!file.mimetype?.match(/^image\/(jpeg|png|gif|jpg|webp)$/)) {
+      throw new BadRequestException(
+        'Invalid file type. Only images (jpeg, png, gif, webp) are allowed'
+      );
+    }
+
+    // Validate file size (5MB max)
+    const maxSize = 5 * 1024 * 1024;
+    if (file.size && file.size > maxSize) {
+      throw new BadRequestException('File size exceeds the 5MB limit');
+    }
 
     // Delete old profile picture if exists
     if (user.profilePictureKey) {
@@ -472,16 +454,17 @@ export class ProfileService {
     }
 
     // Generate S3 key
-    const key = `users/${userId}/profile-picture/${safeName}`;
+    const key = `users/${userId}/profile-picture/${Date.now()}-${(file.originalname || 'profile').replace(/\s+/g, '_')}`;
 
     // Upload to S3
     const uploadResult = await this.s3StorageService.upload({
       key,
       body: file.buffer,
-      contentType,
+      contentType: file.mimetype,
       acl: 'public-read',
       metadata: {
         userId,
+        original_filename: file.originalname || '',
         type: 'profile-picture'
       }
     });
@@ -535,7 +518,6 @@ export class ProfileService {
       if (!wallet) {
         await this.userWalletService.create({ user_id: user.id });
         this.logger.log(`User wallet created for user ${user.id}`);
-
         wallet = await this.userWalletService.findOneByUserId(user.id);
       }
 
@@ -544,7 +526,6 @@ export class ProfileService {
         this.registrationReward
       );
 
-      // Get the actual balance after increment (incrementBalance already did the calculation)
       const balanceAfter = Number(updatedWallet.balance) || 0;
 
       await this.walletTransactionsService.createCredit({
@@ -557,13 +538,15 @@ export class ProfileService {
         description: 'Signup bonus - First 50 users reward'
       });
 
-      // Get previous balance for summary (from original wallet)
-
       this.logger.log(
         `Signup cashback ₹${this.registrationReward} credited to user ${user.id}. New balance: ₹${balanceAfter}`
       );
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
+      console.error('[Signup Cashback] ERROR - User ID:', user.id);
+      console.error('[Signup Cashback] ERROR - User email:', user.email);
+      console.error('[Signup Cashback] ERROR - Error details:', err);
+      console.error('[Signup Cashback] ERROR - Error stack:', err.stack);
 
       this.logger.error(
         `Failed to credit signup cashback for user ${user.id}`,
@@ -578,7 +561,6 @@ export class ProfileService {
     referralCode: string
   ) {
     try {
-      // Find referrer user
       const referrer = await this.userRepository.findOne({
         where: { id: referrerUserId }
       });
@@ -588,18 +570,14 @@ export class ProfileService {
         return;
       }
 
-      // Find wallet for referrer
       let wallet = await this.userWalletService.findOneByUserId(referrerUserId);
 
       // Create wallet if it doesn't exist
       if (!wallet) {
         await this.userWalletService.create({ user_id: referrerUserId });
         this.logger.log(`User wallet created for referrer ${referrerUserId}`);
-
         wallet = await this.userWalletService.findOneByUserId(referrerUserId);
       }
-
-      // Log current balance before increment
 
       const updatedWallet = await this.userWalletService.incrementBalance(
         referrerUserId,
@@ -673,9 +651,6 @@ export class ProfileService {
 
     const total = await queryBuilder.getCount();
 
-    // Only to derive hasPassword; the hash itself is never returned
-    queryBuilder.addSelect('user.password');
-
     if (limit > 0) {
       queryBuilder.skip((page - 1) * limit).take(limit);
     }
@@ -691,6 +666,7 @@ export class ProfileService {
       limit: limit > 0 ? limit : total
     };
   }
+
 
   private toUserListItemDto(user: User): UserListItemDto {
     return {
@@ -753,8 +729,7 @@ export class ProfileService {
 
   async updatePassword(
     userId: string,
-    dto: UpdatePasswordDto,
-    currentSessionId?: string
+    dto: UpdatePasswordDto
   ): Promise<UpdatePasswordResponseDto> {
     const { currentPassword, newPassword, confirmPassword } = dto;
 
@@ -792,12 +767,6 @@ export class ProfileService {
     // Hash and save new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     await this.userRepository.update(userId, { password: hashedPassword });
-
-    // Sign out every other device
-    await this.deviceSessions.deactivateAllUserSessions(
-      userId,
-      currentSessionId
-    );
 
     this.logger.log(`Password updated for user ${userId}`);
 
