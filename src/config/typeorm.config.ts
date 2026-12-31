@@ -39,7 +39,7 @@ export const AppDataSource = new DataSource({
   migrations: [path.join(__dirname, '..', 'migrations', '*{.ts,.js}')],
   entities: [path.join(__dirname, '..', '**', '*.entity.{js,ts}')],
   synchronize: true,
-  logging: true,
+  logging: isTruthy(process.env.DB_LOGGING),
   migrationsRun: false,
   dropSchema: false,
   ssl: shouldUseSsl && !isLocalHost ? { rejectUnauthorized: false } : false,

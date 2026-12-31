@@ -50,13 +50,11 @@ export class EventEmitterService implements OnModuleDestroy {
     this.connections.get(userId)!.add(response);
     this.connectionToUser.set(connectionId, userId);
 
-    // Set SSE headers
+    // Set SSE headers (CORS headers are handled by NestJS enableCors allowlist)
     response.setHeader('Content-Type', 'text/event-stream');
     response.setHeader('Cache-Control', 'no-cache');
     response.setHeader('Connection', 'keep-alive');
     response.setHeader('X-Accel-Buffering', 'no'); // Disable nginx buffering
-    response.setHeader('Access-Control-Allow-Origin', '*');
-    response.setHeader('Access-Control-Allow-Credentials', 'true');
 
     // Send initial connection message
     this.sendSSE(response, {

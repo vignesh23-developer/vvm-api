@@ -7,7 +7,7 @@ import {
   VerifyPaymentTransactionDto,
   UpdatePaymentTransactionDto,
 } from '../dto/payment-transactions.dto';
-import { UserType } from 'src/modules/users/enums/usertype';
+import { UserType } from '../../../users/enums/usertype';
 
 @Injectable()
 export class PaymentTransactionsService {

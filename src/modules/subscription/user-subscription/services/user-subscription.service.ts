@@ -281,23 +281,10 @@ export class UserSubscriptionService {
       const activeSub = await this.getActive(userId);
       if (activeSub.data) {
         currentSub = activeSub.data;
-        console.log(
-          'Upgrade - Using active subscription ID:',
-          currentSub.id,
-          'instead of provided:',
-          subscriptionId
-        );
       } else {
         throw new NotFoundException('No active subscription found for user');
       }
     }
-
-    console.log(
-      'Upgrade - Current subscription ID:',
-      currentSub.id,
-      'User:',
-      userId
-    );
 
     // 2. Find new plan
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });
@@ -321,8 +308,6 @@ export class UserSubscriptionService {
       0,
       (newDailyRate - oldDailyRate) * remainingDays
     );
-
-    console.log(proratedAmount);
 
     const shortUser = String(userId).slice(0, 6);
     const receipt = `upgrade_${shortUser}_${Date.now()}`;
@@ -385,23 +370,10 @@ export class UserSubscriptionService {
       const activeSub = await this.getActive(userId);
       if (activeSub.data) {
         currentSub = activeSub.data;
-        console.log(
-          'Downgrade - Using active subscription ID:',
-          currentSub.id,
-          'instead of provided:',
-          subscriptionId
-        );
       } else {
         throw new NotFoundException('No active subscription found for user');
       }
     }
-
-    console.log(
-      'Downgrade - Current subscription ID:',
-      currentSub.id,
-      'User:',
-      userId
-    );
 
     // 2. Find new plan
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });

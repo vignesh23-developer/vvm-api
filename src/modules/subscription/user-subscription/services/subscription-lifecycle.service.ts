@@ -94,16 +94,12 @@ export class SubscriptionLifecycleService {
   async handleUpgradeProrated(userSubscription: UserSubscription, newPlanId: number, paidAmount?: number): Promise<UserSubscription> {
     if (!userSubscription) throw new BadRequestException('Current subscription required');
     
-    console.log('Lifecycle - Upgrading subscription:', userSubscription.id, 'to plan:', newPlanId);
-    
     const oldPlan = await this.planRepo.findOne({ where: { id: userSubscription.plan_id } });
     const newPlan = await this.planRepo.findOne({ where: { id: newPlanId } });
     if (!newPlan) throw new NotFoundException('New plan not found');
 
     // mark old subscription inactive (keep it for history)
     await this.subRepo.update(userSubscription.id, { isActive: false, status: 'upgraded' } as any);
-    
-    console.log('Lifecycle - Marked subscription', userSubscription.id, 'as inactive');
 
     // compute remaining days and start a new subscription that continues from now until remaining period of old plan
     const now = new Date();

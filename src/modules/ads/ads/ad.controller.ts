@@ -25,7 +25,13 @@ import { CreateAdDto } from './dto/create-ad.dto';
 import { UpdateAdDto } from './dto/update-ad.dto';
 import { AdResponseDto } from './dto/ad-response.dto';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { CurrentUser } from '../../auth';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { UserType } from '../../users/enums/usertype';
+import { AgentTrialFeatureGuard } from '../../users/agent-trial/guards/agent-trial-feature.guard';
+import { RequireAgentFeature } from '../../users/agent-trial/decorators/require-agent-feature.decorator';
+import { AgentFeatureKey } from '../../users/agent-trial/config/agent-trial-features.config';
 import { AdImageGenerationService } from './services/ad-image-generation.service';
 
 @ApiTags('ads')
@@ -39,6 +45,8 @@ export class AdController {
   ) { }
 
   @Post(':id/generate-image')
+  @UseGuards(AgentTrialFeatureGuard)
+  @RequireAgentFeature(AgentFeatureKey.AD_AI_IMAGE_GENERATION)
   @ApiOperation({ summary: 'Generate AI image for an ad' })
   @ApiParam({ name: 'id', description: 'Ad ID' })
   async generateAdImage(
@@ -53,6 +61,8 @@ export class AdController {
   }
 
   @Post()
+  @UseGuards(RolesGuard)
+  @Roles(UserType.AGENT, UserType.SERVICE_PROVIDER)
   @ApiOperation({ summary: 'Create a new ad' })
   @ApiResponse({
     status: 201,
@@ -61,6 +71,10 @@ export class AdController {
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden - only AGENT or SERVICE_PROVIDER can create ads'
+  })
   @ApiBody({
     description: 'New ad payload',
     type: CreateAdDto,
@@ -159,7 +173,6 @@ export class AdController {
       );
     }
 
-    console.log('Using userId:', userId);
     return this.adService.create(createAdDto, userId);
   }
 
@@ -475,6 +488,8 @@ export class AdController {
   }
 
   @Post(':id/boost')
+  @UseGuards(AgentTrialFeatureGuard)
+  @RequireAgentFeature(AgentFeatureKey.AD_BOOST)
   @ApiOperation({
     summary: 'Boost ad (subscription feature)',
     description:
@@ -525,6 +540,8 @@ export class AdController {
   }
 
   @Post(':id/make-top-listing')
+  @UseGuards(AgentTrialFeatureGuard)
+  @RequireAgentFeature(AgentFeatureKey.AD_TOP_LISTING)
   @ApiOperation({
     summary: 'Make ad a top listing (premium subscription feature)',
     description:

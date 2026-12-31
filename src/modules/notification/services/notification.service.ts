@@ -98,6 +98,33 @@ export class NotificationService {
       overrideChannels
     } = dto;
 
+    // Prevent duplicate enquiry notifications for the same enquiry event
+    if (
+      entityType === NotificationEntityType.ENQUIRY &&
+      entityId &&
+      templateCode === 'ENQUIRY_RECEIVED'
+    ) {
+      const existing = await this.notificationRepo.findOne({
+        where: {
+          user_id: userId,
+          entity_type: entityType,
+          entity_id: entityId,
+          template_code: templateCode,
+          is_deleted: false
+        }
+      });
+      if (existing) {
+        return {
+          success: true,
+          notificationId: existing.id,
+          channelsSent: existing.channels_sent || [],
+          channelsSkipped: [],
+          channelsFailed: [],
+          errors: []
+        };
+      }
+    }
+
     // 1. Get template
     const template = await this.templateService.getByCode(templateCode);
     if (!template) {
@@ -127,6 +154,15 @@ export class NotificationService {
     );
 
     // 5. Create notification record
+    const resolvedActionUrl =
+      templateCode === 'ENQUIRY_RECEIVED' &&
+      (variables?.action_url || variables?.enquiry_url)
+        ? variables.action_url || variables.enquiry_url
+        : this.templateService.substituteVariables(
+            template.in_app_action_url,
+            variables
+          );
+
     const notification = this.notificationRepo.create({
       user_id: userId,
       template_id: template.id,
@@ -140,11 +176,9 @@ export class NotificationService {
         NotificationPriority.NORMAL,
       entity_type: entityType,
       entity_id: entityId,
-      action_url: this.templateService.substituteVariables(
-        template.in_app_action_url,
-        variables
-      ),
+      action_url: resolvedActionUrl,
       data: variables,
+      is_read: false,
       icon: template.in_app_icon,
       image_url: this.templateService.substituteVariables(
         template.push_image_url,
@@ -768,7 +802,11 @@ export class NotificationService {
       { id: notificationId, user_id: userId },
       { is_read: true, read_at: new Date() }
     );
-    return (result.affected || 0) > 0;
+    const updated = (result.affected || 0) > 0;
+    if (updated) {
+      await this.emitBadgeUpdate(userId);
+    }
+    return updated;
   }
 
   async markAllAsRead(userId: string): Promise<number> {
@@ -776,7 +814,44 @@ export class NotificationService {
       { user_id: userId, is_read: false },
       { is_read: true, read_at: new Date() }
     );
-    return result.affected || 0;
+    const affected = result.affected || 0;
+    if (affected > 0) {
+      await this.emitBadgeUpdate(userId);
+    }
+    return affected;
+  }
+
+  async markEnquiryNotificationsAsRead(
+    enquiryId: string,
+    userId: string
+  ): Promise<number> {
+    const result = await this.notificationRepo.update(
+      {
+        user_id: userId,
+        entity_type: NotificationEntityType.ENQUIRY,
+        entity_id: enquiryId,
+        is_read: false
+      },
+      { is_read: true, read_at: new Date() }
+    );
+    const affected = result.affected || 0;
+    await this.emitBadgeUpdate(userId);
+    return affected;
+  }
+
+  async emitBadgeUpdate(
+    userId: string,
+    roles: string[] = ['AGENT']
+  ): Promise<void> {
+    try {
+      const badges = await this.getBadgeCounts(userId, roles);
+      await this.eventEmitterService.sendToUser(userId, {
+        event: 'badge_update',
+        data: badges
+      });
+    } catch {
+      // Ignore SSE errors when no active connection exists
+    }
   }
 
   // ============================================
@@ -958,10 +1033,10 @@ export class NotificationService {
   }
 
   private async getAgentNewEnquiryCount(userId: string): Promise<number> {
-    // Count new/unread enquiries for properties and ads owned by this agent
+    // Count unread enquiries for properties and ads owned by this agent
     const count = await this.enquiryRepo
       .createQueryBuilder('e')
-      .where('e.status = :status', { status: 'new' })
+      .where('e.is_read = :isRead', { isRead: false })
       .andWhere(`(
       (e.entity_type = 'property' AND e.entity_id IN (
         SELECT p.id FROM properties p WHERE p.owner_id = :userId OR p.agent_id = :userId

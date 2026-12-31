@@ -30,6 +30,9 @@ import { JwtAuthGuard } from 'src/modules/auth/guards/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from 'src/modules/auth/guards/optional-jwt-auth.guard';
 import { Public } from 'src/modules/auth/decorators/public.decorator';
 import { CurrentUser } from 'src/modules/auth/decorators/current-user.decorator';
+import { AgentTrialFeatureGuard } from 'src/modules/users/agent-trial/guards/agent-trial-feature.guard';
+import { RequireAgentFeature } from 'src/modules/users/agent-trial/decorators/require-agent-feature.decorator';
+import { AgentFeatureKey } from 'src/modules/users/agent-trial/config/agent-trial-features.config';
 import { UpdatePropertyStatusDto } from './dto/update-property-status.dto';
 import { PropertyResponseDto } from './dto/property-response.dto';
 
@@ -567,6 +570,8 @@ export class PropertyController {
 
   // Property Boost/Promotion Endpoints (Subscription Features)
   @Post(':id/boost')
+  @UseGuards(AgentTrialFeatureGuard)
+  @RequireAgentFeature(AgentFeatureKey.PROPERTY_BOOST)
   @ApiOperation({
     summary: 'Boost property (subscription feature)',
     description:
@@ -609,6 +614,8 @@ export class PropertyController {
   }
 
   @Post(':id/top-listing')
+  @UseGuards(AgentTrialFeatureGuard)
+  @RequireAgentFeature(AgentFeatureKey.PROPERTY_TOP_LISTING)
   @ApiOperation({
     summary: 'Make property a top listing (premium subscription feature)',
     description:

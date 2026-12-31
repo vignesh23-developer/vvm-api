@@ -24,14 +24,14 @@ import {
   MyKycStatusResponseDto,
   PaginatedKycResponseDto
 } from '../dto';
-import { User } from '../../../users';
+import { User } from '../../../users/entities/user.entity';
 import { S3StorageService } from '../../../shared/storage/s3-storage.service';
 import { RazorpayService } from '../../../shared/services/payment/razorpay.service';
-import { VerifyPaymentDto } from 'src/modules/subscription/user-subscription/dto/user-subscription.dto';
-import { PaymentOrdersService } from 'src/modules/payment/payment-orders/services/payment-orders.service';
-import { PaymentTransactionsService } from 'src/modules/payment/payment-transactions/services/payment-transactions.service';
-import { UserWalletsService } from 'src/modules/payment/user-wallets/services/user-wallets.service';
-import { UserSubscriptionService } from 'src/modules/subscription/user-subscription/services/user-subscription.service';
+import { VerifyPaymentDto } from '../../../subscription/user-subscription/dto/user-subscription.dto';
+import { PaymentOrdersService } from '../../../payment/payment-orders/services/payment-orders.service';
+import { PaymentTransactionsService } from '../../../payment/payment-transactions/services/payment-transactions.service';
+import { UserWalletsService } from '../../../payment/user-wallets/services/user-wallets.service';
+import { UserSubscriptionService } from '../../../subscription/user-subscription/services/user-subscription.service';
 import {
   NotificationService,
 } from '../../../notification/services/notification.service';

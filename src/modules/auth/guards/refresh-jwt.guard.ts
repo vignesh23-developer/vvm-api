@@ -4,7 +4,6 @@ import { AuthGuard } from '@nestjs/passport';
 @Injectable()
 export class RefreshJwtGuard extends AuthGuard('jwt') {
   handleRequest(err: any, user: any, info?: any): any {
-    console.log(user);
     if (err || !user) {
       throw err || new UnauthorizedException();
     }

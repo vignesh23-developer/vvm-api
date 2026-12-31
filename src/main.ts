@@ -10,10 +10,37 @@ async function bootstrap() {
   // Security headers
   app.use(helmet());
 
-  // CORS (allow env list or default for dev)
+  // CORS: explicit origin allowlist (never wildcard with credentials)
+  const rawOrigins =
+    process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:5173';
+  const allowedOrigins = rawOrigins
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.enableCors({
-    origin: true,
-    credentials: true
+    origin: (origin, callback) => {
+      if (!origin) {
+        return callback(null, true);
+      }
+      const normalized = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'), false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-public-token',
+      'ngrok-skip-browser-warning',
+      'X-Requested-With',
+      'Accept',
+      'Origin'
+    ],
+    credentials: true,
+    optionsSuccessStatus: 204
   });
 
   // Enable validation pipe globally with recommended options

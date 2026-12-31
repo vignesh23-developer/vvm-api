@@ -211,6 +211,9 @@ export class EnquiryStatsDto {
   @ApiProperty({ example: 45 })
   total: number;
 
+  @ApiProperty({ example: 3, required: false })
+  unreadCount?: number;
+
   @ApiProperty({ example: 8 })
   newLast7Days: number;
 
@@ -220,6 +223,11 @@ export class EnquiryStatsDto {
     read: number;
     responded: number;
     closed: number;
+    NEW_LEAD?: number;
+    ATTEMPT_CALL?: number;
+    FOLLOW_UP?: number;
+    NOT_INTERESTED?: number;
+    OTHER?: number;
   };
 
   @ApiProperty()

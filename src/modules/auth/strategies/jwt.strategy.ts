@@ -1,12 +1,20 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { User } from '../../users/entities/user.entity';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    @Optional()
+    @InjectRepository(User)
+    private readonly userRepository?: Repository<User>,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -18,6 +26,17 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     // Only validate access tokens, not refresh tokens
     if (payload.typ !== 'access') {
       throw new UnauthorizedException('Invalid token type');
+    }
+
+    if (this.userRepository) {
+      const user = await this.userRepository.findOne({
+        where: { id: payload.sub },
+        select: ['id', 'isActive', 'deletedAt'],
+      });
+
+      if (!user || !user.isActive || user.deletedAt) {
+        throw new UnauthorizedException('Account is deactivated');
+      }
     }
 
     // Normalize to expose `id` consistently throughout the app

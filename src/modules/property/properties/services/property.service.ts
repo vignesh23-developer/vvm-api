@@ -1,4 +1,5 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
+import { AgentTrialService } from '../../../users/agent-trial/services/agent-trial.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Property } from '../../entities/properties.entity';
@@ -55,7 +56,8 @@ export class PropertyService {
     private readonly enquiryRepo: Repository<Enquiry>,
     private readonly propertyIndexingService: PropertyIndexingService,
     private readonly notificationService: NotificationService,
-    private readonly agentCompanyProfileService: AgentCompanyProfileService
+    private readonly agentCompanyProfileService: AgentCompanyProfileService,
+    @Optional() private readonly agentTrialService?: AgentTrialService
   ) { }
 
 
@@ -351,6 +353,9 @@ export class PropertyService {
     categoryId: string,
   ): Promise<T> {
     const categoryName = await this.resolveCategoryName(categoryId);
+    if (categoryId && !categoryName) {
+      throw new BadRequestException('Invalid property category ID');
+    }
     const isLayout = isLayoutCategoryName(categoryName);
     const payload = dto as any;
 
@@ -717,6 +722,7 @@ export class PropertyService {
       });
 
       user.roles = updatedRoles;
+      await this.agentTrialService?.initializeTrialIfNeeded(ownerId);
     }
 
     // Automatically create Agent Company Profile

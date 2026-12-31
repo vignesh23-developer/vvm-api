@@ -6,7 +6,7 @@ import {
   UpdateDateColumn,
   OneToMany
 } from 'typeorm';
-import { LoginHistory } from '../../auth';
+import { LoginHistory } from '../../auth/entities/login-history.entity';
 import { UserType } from '../enums/usertype';
 
 @Entity('users')
@@ -86,4 +86,13 @@ export class User {
 
   @Column({ type: 'timestamp', nullable: true })
   phoneVerifiedAt?: Date;
+
+  @Column({ type: 'timestamp', nullable: true })
+  deletedAt?: Date;
+
+  @Column({ name: 'trial_started_at', type: 'timestamp', nullable: true })
+  trialStartedAt?: Date;
+
+  @Column({ name: 'trial_expires_at', type: 'timestamp', nullable: true })
+  trialExpiresAt?: Date;
 }

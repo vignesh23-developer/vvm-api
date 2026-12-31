@@ -82,12 +82,15 @@ export class WhatsAppService {
 
     const formattedPhone = formatPhoneNumber(phoneNumber);
 
-    // Dev mode - log only
     if (!this.apiUrl || !this.apiToken) {
-      this.logger.debug(
-        `[WhatsApp] Template: ${templateName} | To: ${formattedPhone} | Body: ${bodyParameters.join(', ')}`,
+      this.logger.error(
+        `WhatsApp provider is not configured | Template: ${templateName} | To: ${maskNumbers(formattedPhone)}`,
       );
-      return { success: true, messageId: `dev-${Date.now()}` };
+      return {
+        success: false,
+        error: 'WhatsApp provider is not configured',
+        errorCode: 'NOT_CONFIGURED',
+      };
     }
 
     // Build components

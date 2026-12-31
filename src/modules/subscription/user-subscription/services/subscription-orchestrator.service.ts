@@ -31,10 +31,6 @@ export class SubscriptionOrchestratorService {
     const oldPlanId: number = Number(meta.oldPlanId || meta.old_plan_id || meta.fromPlanId);
     const subscriptionId: number = meta.subscriptionId ? Number(meta.subscriptionId) : -1 as number;
 
-    console.log('Orchestrator - Action:', action);
-    console.log('Orchestrator - UserId:', userId);
-    console.log('Orchestrator - NewPlanId:', newPlanId);
-
     // For upgrade/downgrade, find the most recent active subscription
     let subscription: UserSubscription | null = null;
     if (['upgrade_prorated', 'upgrade_full', 'downgrade_now', 'downgrade_at_renewal', 'downgrade_later', 'cancel_at_period_end', 'cancel_later', 'cancel_now', 'cancel_immediate'].includes(action)) {
@@ -47,8 +43,6 @@ export class SubscriptionOrchestratorService {
       if (!subscription) {
         throw new BadRequestException(`No active subscription found for user to ${action}`);
       }
-      
-      console.log('Orchestrator - Found active subscription:', subscription.id, 'plan_id:', subscription.plan_id);
     }
 
     switch (action) {

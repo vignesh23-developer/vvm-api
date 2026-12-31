@@ -16,8 +16,10 @@ import {
 } from '../dto';
 import {
   NotificationCategory,
-  NotificationChannel
+  NotificationChannel,
+  NotificationPriority
 } from '../enums/notification.enum';
+import { getNotificationTemplate } from '../config/notification-templates.config';
 import { PinoLogger } from 'nestjs-pino';
 
 @Injectable()
@@ -71,18 +73,50 @@ export class TemplateService {
     }
 
     // Fetch from DB
-    const template = await this.templateRepo.findOne({
-      where: { code, is_active: true }
+    let template = await this.templateRepo.findOne({
+      where: { code }
     });
 
-    if (template) {
-      // Store in cache
-      try {
-        await this.cacheManager.set(cacheKey, template, this.CACHE_TTL);
-        this.logger.debug({ code }, 'Template cached');
-      } catch (error) {
-        this.logger.warn({ error, code }, 'Cache write failed');
+    if (!template) {
+      const defaultConfig = getNotificationTemplate(code);
+      if (defaultConfig) {
+        const created = this.templateRepo.create({
+          code: defaultConfig.code,
+          name: defaultConfig.name,
+          category: defaultConfig.category,
+          variables: defaultConfig.variables || [],
+          channels: [NotificationChannel.IN_APP, NotificationChannel.SSE],
+          consumes_quota: false,
+          requires_paid_subscription: defaultConfig.requiresPaid ?? false,
+          target_roles: defaultConfig.targetRoles,
+          in_app_enabled: true,
+          in_app_title: defaultConfig.title,
+          in_app_body: defaultConfig.body,
+          in_app_icon: defaultConfig.icon,
+          in_app_action_url: defaultConfig.actionUrl,
+          in_app_priority: NotificationPriority.NORMAL,
+          is_active: true
+        });
+        try {
+          template = await this.templateRepo.save(created);
+          this.logger.info({ code }, 'Provisioned default notification template');
+        } catch {
+          // Handle concurrent insert race cleanly
+          template = await this.templateRepo.findOne({ where: { code } });
+        }
       }
+    }
+
+    if (!template || !template.is_active) {
+      return null;
+    }
+
+    // Store in cache
+    try {
+      await this.cacheManager.set(cacheKey, template, this.CACHE_TTL);
+      this.logger.debug({ code }, 'Template cached');
+    } catch (error) {
+      this.logger.warn({ error, code }, 'Cache write failed');
     }
 
     return template;

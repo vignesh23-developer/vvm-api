@@ -56,7 +56,6 @@ export class ProfileService {
     user.referralCode = await this.generateUniqueReferralCode();
 
     const savedUser = await this.userRepository.save(user);
-    console.log(savedUser);
     // Check if this is one of the first 50 users
     const totalUsersCount = await this.userRepository.count();
     if (totalUsersCount <= this.FIRST_50_USERS_LIMIT) {
@@ -512,103 +511,24 @@ export class ProfileService {
   }
 
   private async addSignupCashbackAmount(user: User) {
-    console.log(
-      '[Signup Cashback] Starting cashback process for user:',
-      user.id
-    );
-    console.log('[Signup Cashback] User email:', user.email);
-    console.log('[Signup Cashback] Cashback amount:', this.registrationReward);
-
     try {
-      console.log(
-        '[Signup Cashback] Step 1: Finding wallet for user:',
-        user.id
-      );
       let wallet = await this.userWalletService.findOneByUserId(user.id);
-      console.log(
-        '[Signup Cashback] Step 1 Result - Wallet found:',
-        wallet ? 'YES' : 'NO'
-      );
-      console.log(
-        '[Signup Cashback] Step 1 Result - Wallet data:',
-        JSON.stringify(wallet, null, 2)
-      );
 
       // Create wallet if it doesn't exist
       if (!wallet) {
-        console.log(
-          '[Signup Cashback] Step 2: Creating new wallet for user:',
-          user.id
-        );
         await this.userWalletService.create({ user_id: user.id });
         this.logger.log(`User wallet created for user ${user.id}`);
-        console.log('[Signup Cashback] Step 2: Wallet created successfully');
-
-        console.log('[Signup Cashback] Step 3: Fetching newly created wallet');
         wallet = await this.userWalletService.findOneByUserId(user.id);
-        console.log(
-          '[Signup Cashback] Step 3 Result - New wallet data:',
-          JSON.stringify(wallet, null, 2)
-        );
-      } else {
-        console.log(
-          '[Signup Cashback] Step 2: Wallet already exists, skipping creation'
-        );
       }
-
-      // Log current balance before increment
-      console.log('[Signup Cashback] Step 4: Current wallet balance');
-      console.log(
-        '[Signup Cashback] Step 4 - Raw balance value:',
-        wallet.balance
-      );
-      console.log(
-        '[Signup Cashback] Step 4 - Balance type:',
-        typeof wallet.balance
-      );
-
-      // Update wallet balance and get updated wallet (incrementBalance handles the addition)
-      console.log('[Signup Cashback] Step 5: Incrementing wallet balance');
-      console.log('[Signup Cashback] Step 5 - User ID:', user.id);
-      console.log(
-        '[Signup Cashback] Step 5 - Amount to add:',
-        this.registrationReward
-      );
 
       const updatedWallet = await this.userWalletService.incrementBalance(
         user.id,
         this.registrationReward
       );
 
-      console.log('[Signup Cashback] Step 5 Result - Increment completed');
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated wallet data:',
-        JSON.stringify(updatedWallet, null, 2)
-      );
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated balance value:',
-        updatedWallet.balance
-      );
-      console.log(
-        '[Signup Cashback] Step 5 Result - Updated balance type:',
-        typeof updatedWallet.balance
-      );
-
-      // Get the actual balance after increment (incrementBalance already did the calculation)
-      console.log(
-        '[Signup Cashback] Step 6: Getting final balance from updated wallet'
-      );
       const balanceAfter = Number(updatedWallet.balance) || 0;
-      console.log(
-        '[Signup Cashback] Step 6 Result - Balance after:',
-        balanceAfter
-      );
 
-      // Create transaction record
-      console.log(
-        '[Signup Cashback] Step 7: Creating wallet transaction record'
-      );
-      console.log('[Signup Cashback] Step 7 - Transaction data:', {
+      await this.walletTransactionsService.createCredit({
         user_wallet_id: wallet.id,
         amount: this.registrationReward,
         balance_after: balanceAfter,
@@ -616,36 +536,6 @@ export class ProfileService {
         reference_type: 'USER',
         reference_id: user.id,
         description: 'Signup bonus - First 50 users reward'
-      });
-
-      const transaction = await this.walletTransactionsService.createCredit({
-        user_wallet_id: wallet.id,
-        amount: this.registrationReward,
-        balance_after: balanceAfter,
-        source: 'SIGNUP_BONUS',
-        reference_type: 'USER',
-        reference_id: user.id,
-        description: 'Signup bonus - First 50 users reward'
-      });
-
-      console.log(
-        '[Signup Cashback] Step 7 Result - Transaction created:',
-        JSON.stringify(transaction, null, 2)
-      );
-
-      console.log(
-        '[Signup Cashback] Step 8: Cashback process completed successfully'
-      );
-      // Get previous balance for summary (from original wallet)
-      const previousBalance = Number(wallet.balance) || 0;
-
-      console.log('[Signup Cashback] Final Summary:', {
-        userId: user.id,
-        userEmail: user.email,
-        cashbackAmount: this.registrationReward,
-        previousBalance: previousBalance,
-        newBalance: balanceAfter,
-        transactionId: transaction?.id || 'N/A'
       });
 
       this.logger.log(
@@ -653,7 +543,6 @@ export class ProfileService {
       );
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      console.error('[Signup Cashback] ERROR - Failed to credit cashback');
       console.error('[Signup Cashback] ERROR - User ID:', user.id);
       console.error('[Signup Cashback] ERROR - User email:', user.email);
       console.error('[Signup Cashback] ERROR - Error details:', err);
@@ -671,87 +560,33 @@ export class ProfileService {
     referredUserId: string,
     referralCode: string
   ) {
-    console.log(
-      '[Referral Reward] Starting referral reward process for referrer:',
-      referrerUserId
-    );
-    console.log('[Referral Reward] Referred user ID:', referredUserId);
-    console.log('[Referral Reward] Referral code used:', referralCode);
-    console.log('[Referral Reward] Reward amount:', this.refferralBonus);
-
     try {
-      // Find referrer user
-      console.log(
-        '[Referral Reward] Step 1: Finding referrer user:',
-        referrerUserId
-      );
       const referrer = await this.userRepository.findOne({
         where: { id: referrerUserId }
       });
 
       if (!referrer) {
-        console.error('[Referral Reward] ERROR - Referrer user not found');
         this.logger.error(`Referrer user ${referrerUserId} not found`);
         return;
       }
 
-      console.log('[Referral Reward] Step 1 Result - Referrer found:', referrer.email);
-
-      // Find wallet for referrer
-      console.log(
-        '[Referral Reward] Step 2: Finding wallet for referrer:',
-        referrerUserId
-      );
       let wallet = await this.userWalletService.findOneByUserId(referrerUserId);
-      console.log(
-        '[Referral Reward] Step 2 Result - Wallet found:',
-        wallet ? 'YES' : 'NO'
-      );
 
       // Create wallet if it doesn't exist
       if (!wallet) {
-        console.log(
-          '[Referral Reward] Step 3: Creating new wallet for referrer:',
-          referrerUserId
-        );
         await this.userWalletService.create({ user_id: referrerUserId });
         this.logger.log(`User wallet created for referrer ${referrerUserId}`);
-        console.log('[Referral Reward] Step 3: Wallet created successfully');
-
         wallet = await this.userWalletService.findOneByUserId(referrerUserId);
-        console.log(
-          '[Referral Reward] Step 3 Result - New wallet data:',
-          JSON.stringify(wallet, null, 2)
-        );
-      } else {
-        console.log(
-          '[Referral Reward] Step 3: Wallet already exists, skipping creation'
-        );
       }
-
-      // Log current balance before increment
-      console.log('[Referral Reward] Step 4: Current wallet balance');
-      const previousBalance = Number(wallet.balance) || 0;
-      console.log('[Referral Reward] Step 4 - Current balance:', previousBalance);
-
-      // Increment wallet balance
-      console.log('[Referral Reward] Step 5: Incrementing wallet balance');
-      console.log('[Referral Reward] Step 5 - Amount to add:', this.refferralBonus);
 
       const updatedWallet = await this.userWalletService.incrementBalance(
         referrerUserId,
         this.refferralBonus
       );
 
-      console.log('[Referral Reward] Step 5 Result - Increment completed');
       const balanceAfter = Number(updatedWallet.balance) || 0;
-      console.log('[Referral Reward] Step 5 Result - Updated balance:', balanceAfter);
 
-      // Create transaction record
-      console.log(
-        '[Referral Reward] Step 6: Creating wallet transaction record'
-      );
-      console.log('[Referral Reward] Step 6 - Transaction data:', {
+      await this.walletTransactionsService.createCredit({
         user_wallet_id: wallet.id,
         amount: this.refferralBonus,
         balance_after: balanceAfter,
@@ -759,36 +594,6 @@ export class ProfileService {
         reference_type: 'USER',
         reference_id: referredUserId,
         description: `Referral bonus - User referred with code ${referralCode}`
-      });
-
-      const transaction = await this.walletTransactionsService.createCredit({
-        user_wallet_id: wallet.id,
-        amount: this.refferralBonus,
-        balance_after: balanceAfter,
-        source: 'REFERRAL_BONUS',
-        reference_type: 'USER',
-        reference_id: referredUserId,
-        description: `Referral bonus - User referred with code ${referralCode}`
-      });
-
-      console.log(
-        '[Referral Reward] Step 6 Result - Transaction created:',
-        JSON.stringify(transaction, null, 2)
-      );
-
-      console.log(
-        '[Referral Reward] Step 7: Referral reward process completed successfully'
-      );
-
-      console.log('[Referral Reward] Final Summary:', {
-        referrerUserId: referrerUserId,
-        referrerEmail: referrer.email,
-        referredUserId: referredUserId,
-        referralCode: referralCode,
-        rewardAmount: this.refferralBonus,
-        previousBalance: previousBalance,
-        newBalance: balanceAfter,
-        transactionId: transaction?.id || 'N/A'
       });
 
       this.logger.log(
@@ -796,11 +601,6 @@ export class ProfileService {
       );
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
-      console.error('[Referral Reward] ERROR - Failed to credit referral reward');
-      console.error('[Referral Reward] ERROR - Referrer User ID:', referrerUserId);
-      console.error('[Referral Reward] ERROR - Referred User ID:', referredUserId);
-      console.error('[Referral Reward] ERROR - Error details:', err);
-      console.error('[Referral Reward] ERROR - Error stack:', err.stack);
 
       this.logger.error(
         `Failed to credit referral reward for referrer ${referrerUserId}`,

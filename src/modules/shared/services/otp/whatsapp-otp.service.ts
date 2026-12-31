@@ -29,15 +29,24 @@ export class WhatsAppOtpService implements OtpSender {
     code: string,
     purposeText: string
   ): Promise<void> {
+    if (this.configService.get('WHATSAPP_ENABLED') === 'false') {
+      throw new WhatsAppApiError(
+        'DISABLED',
+        'WhatsApp OTP delivery is disabled'
+      );
+    }
+
+    if (!this.templateName) {
+      throw new WhatsAppApiError(
+        'NOT_CONFIGURED',
+        'WhatsApp OTP template is not configured'
+      );
+    }
+
     if (this.configService.get('NODE_ENV') === 'development') {
       this.logger.debug(
         `🔐 [WhatsApp] OTP for ${recipient}: ${code} (${purposeText})`
       );
-
-      if (this.configService.get('WHATSAPP_ENABLED') === 'false') {
-        this.logger.debug('Skipping WhatsApp API call in development mode');
-        return;
-      }
     }
 
     const result = await this.whatsAppService.send({
