@@ -71,13 +71,6 @@ export class AdResponseDto {
   @ApiPropertyOptional({ type: AdCategoryDto })
   category?: AdCategoryDto;
 
-  // Pricing
-  @ApiProperty({ example: 999.99 })
-  price: number;
-
-  @ApiPropertyOptional({ example: 'USD' })
-  price_unit?: string;
-
   @ApiProperty({ example: true })
   is_negotiable: boolean;
 

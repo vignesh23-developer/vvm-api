@@ -23,7 +23,7 @@ export class AdService {
     @InjectRepository(Enquiry)
     private readonly enquiryRepo: Repository<Enquiry>,
     private readonly adIndexingService: AdIndexingService
-  ) {}
+  ) { }
 
   async findAll(
     page = 1,
@@ -250,10 +250,10 @@ export class AdService {
         })) || [],
       user: isDisplayAllRecords
         ? {
-            id: enquiry.user?.id,
-            firstName: enquiry.user?.firstName,
-            lastName: enquiry.user?.lastName
-          }
+          id: enquiry.user?.id,
+          firstName: enquiry.user?.firstName,
+          lastName: enquiry.user?.lastName
+        }
         : null
     }));
   }
@@ -291,7 +291,9 @@ export class AdService {
     entity.title = dto.title;
     entity.description = dto.description;
     entity.category_id = dto.category_id;
-    entity.price = dto.price;
+    entity.company_name = dto.company_name;
+    entity.gst_number = dto.gst_number;
+    entity.other_category = dto.other_category;
     entity.city = dto.city;
     entity.door_number = dto.door_number;
     entity.street_name = dto.street_name;
@@ -300,8 +302,6 @@ export class AdService {
     entity.postal_code = dto.postal_code;
     entity.country = dto.country;
     entity.owner_id = userId;
-
-    entity.price_unit = dto.price_unit || 'USD';
     entity.is_negotiable = dto.is_negotiable || false;
     entity.status = dto.status || 'AVAILABLE';
     entity.address_line = dto.address_line;
@@ -354,8 +354,9 @@ export class AdService {
       title: dto.title ?? existing.title,
       description: dto.description ?? existing.description,
       category_id: dto.category_id ?? existing.category_id,
-      price: dto.price ?? existing.price,
-      price_unit: dto.price_unit ?? existing.price_unit,
+      company_name: dto.company_name ?? existing.company_name,
+      gst_number: dto.gst_number ?? existing.gst_number,
+      other_category: dto.other_category ?? existing.other_category,
       is_negotiable: dto.is_negotiable ?? existing.is_negotiable,
       status: dto.status ?? existing.status,
       door_number: dto.door_number ?? existing.door_number,

@@ -389,7 +389,7 @@ export class EnquiryService {
       adIds.length
         ? this.adsRepository.find({
             where: { id: In(adIds) },
-            select: ['id', 'title', 'city', 'district', 'state', 'price']
+            select: ['id', 'title', 'city', 'district', 'state']
           })
         : []
     ]);

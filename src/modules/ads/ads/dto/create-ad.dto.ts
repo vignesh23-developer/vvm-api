@@ -25,24 +25,35 @@ export class CreateAdDto {
   @IsUUID()
   category_id: string;
 
-  @ApiProperty({ 
-    example: 999.99, 
-    description: 'Item price (up to 12 digits with 2 decimal places)'
+    @ApiProperty({
+    example: 'ABC Constructions',
+    required: false,
+    description: 'Company name',
   })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  price: number;
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  company_name?: string;
 
-  @ApiProperty({ 
-    example: 'USD', 
-    required: false, 
-    description: 'Price currency or unit',
-    maxLength: 50
+  @ApiProperty({
+    example: '33ABCDE1234F1Z5',
+    required: false,
+    description: 'GST registration number',
   })
   @IsOptional()
   @IsString()
   @MaxLength(50)
-  price_unit?: string;
+  gst_number?: string;
+
+  @ApiProperty({
+    example: 'Other Professional Services',
+    required: false,
+    description: 'Custom category name when Other is selected',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  other_category?: string;
 
   @ApiProperty({ 
     example: true, 

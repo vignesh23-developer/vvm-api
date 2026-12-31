@@ -20,7 +20,6 @@ import { AdApproval } from './ad-approval.entity';
 @Index(['status', 'is_active'])
 @Index(['category_id'])
 @Index(['city', 'state', 'country'])
-@Index(['price'])
 @Index(['approval_status'])
 @Index(['is_boosted', 'boost_expires_at'])
 @Index(['is_top_listing', 'top_listing_expires_at'])
@@ -30,6 +29,9 @@ export class Ad {
 
   @Column({ type: 'varchar', length: 200 })
   title: string;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  company_name?: string;
 
   @Column({ type: 'text' })
   description: string;
@@ -42,12 +44,11 @@ export class Ad {
   @Column({ type: 'uuid' })
   category_id: string;
 
-  // Pricing
-  @Column({ type: 'decimal', precision: 12, scale: 2 })
-  price: number;
-
   @Column({ type: 'varchar', length: 50, nullable: true })
-  price_unit: string;
+  gst_number?: string;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  other_category?: string;
 
   @Column({ type: 'boolean', default: false })
   is_negotiable: boolean;

@@ -166,8 +166,6 @@ export class SearchController {
   @ApiQuery({ name: 'status', required: false, enum: AdStatus })
   @ApiQuery({ name: 'category_id', required: false })
   @ApiQuery({ name: 'city', required: false })
-  @ApiQuery({ name: 'price_min', required: false, type: Number })
-  @ApiQuery({ name: 'price_max', required: false, type: Number })
   @ApiQuery({ name: 'include_filters', required: false, type: Boolean })
   @ApiResponse({ status: HttpStatus.OK, description: 'Ad search results' })
   @Throttle({ default: { limit: 20, ttl: 60000 } })
